@@ -1,5 +1,7 @@
 # SharpHDL 0.14
 
+**New:** [Amaranth-style multi-clock RTL & Dafny-verified AsyncFIFO](docs/AMARANTH_RTL_AND_DAFNY.md) adds hierarchical `Component`/`Signature`/`Wiring`, explicit `ClockDomain`s (`DomainRenamer`/`ResetInserter`/`EnableInserter`), latch-free `If`/`Switch`/`Fsm`, `SyncFifo`/`AsyncFifo`/`StreamSkidBuffer`, `GoBoardPlatform`, Yosys RTLIL and multi-domain Verilog emitters, an `async`/`await` multi-clock simulator, and a Dafny 4.11.0 proof + AST emitter verified through Yosys 0.33 and Icarus Verilog 12.0.
+
 The [Z80 architectural test core](examples/Z80/README.md) exercises scheduled Core
 IR and generated RTL with pinned independent instruction vectors, machine-code
 programs and stalled traffic. Base/CB, indexed/ED instructions, INT/NMI modes and
