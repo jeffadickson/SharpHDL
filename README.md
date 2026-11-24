@@ -1,6 +1,37 @@
-# SharpHDL 0.14
+# SharpHDL
 
-**New:** [Amaranth-style multi-clock RTL & Dafny-verified AsyncFIFO](docs/AMARANTH_RTL_AND_DAFNY.md) adds hierarchical `Component`/`Signature`/`Wiring`, explicit `ClockDomain`s (`DomainRenamer`/`ResetInserter`/`EnableInserter`), latch-free `If`/`Switch`/`Fsm`, `SyncFifo`/`AsyncFifo`/`StreamSkidBuffer`, `GoBoardPlatform`, Yosys RTLIL and multi-domain Verilog emitters, an `async`/`await` multi-clock simulator, and a Dafny 4.11.0 proof + AST emitter verified through Yosys 0.33 and Icarus Verilog 12.0.
+**Amaranth-style multi-clock hardware construction in C# (.NET 10)** — with Roslyn-generated bit-packed structs & interfaces, a 64-bit JIT multi-clock simulator, machine-verified Dafny hardware primitives, unbounded **VeloFormal** `.vfc` proofs, real Lattice iCE40 bitstreams (`yosys` → `nextpnr-ice40` → `icepack`), behavioral CIL synthesis, and an MCP tool server.
+
+See **[Amaranth-Style Multi-Clock RTL, Dafny Proofs, VeloFormal, and iCE40 Bitstreams](docs/AMARANTH_RTL_AND_DAFNY.md)** for full architecture, commands, and executed evidence.
+
+```csharp
+// 1. Roslyn-generated bit-packed struct & flippable stream interface (zero boilerplate)
+[RtlStruct, RtlField("Opcode", 4), RtlField("Offset", 4, Signed = true), RtlField("Valid", 1)]
+public sealed partial class PacketHeader;
+
+[RtlSignature, RtlPort("Payload", PortDirection.Out, 8), RtlPort("Valid", PortDirection.Out, 1), RtlPort("Ready", PortDirection.In, 1)]
+public sealed partial class ByteStream;
+
+// 2. Compose multi-clock RTL, simulate with 64-bit DAG JIT (up to 10× speedup), prove with VeloFormal, and build a real iCE40 bitstream
+var arb = new RoundRobinArbiter(4);
+var design = RtlDesign.Elaborate(arb, name: "Arb4");
+var sim = new AsyncRtlSimulator(design, compiled: true);           // Multi-clock async/await + 64-bit JIT
+string verilog = MultiDomainVerilogEmitter.Emit(design);           // Synthesizable multi-domain Verilog
+string vfc = VeloFormalContractEmitter.EmitRoundRobinArbiterContract("Arb4", 4); // Unbounded PDR proof via VeloFormal
+var pkg = new GoBoardPlatform().Build(myBoardTop, "GoBoardDemo");  // Real HX1K/UP5K PCF + RTLIL -> nextpnr-ice40 -> .bin
+```
+
+### Verified Highlights (Local Execution, 2026-11-23)
+
+- **Proof-Carrying Standard Library (Dafny 4.11.0):** `AsyncFifo.dfy`, `StreamSkidBuffer.dfy`, and `RoundRobinArbiter.dfy` — **81 verified, 0 errors** (including a Dafny-verified `HwExpr` AST emitter lowered into SharpHDL RTLIL/Verilog and checked through Yosys 0.33 + Icarus Verilog 12.0).
+- **Unbounded RTL Formal Verification (`VeloFormal 0.1.0`):** `PROVED` unbounded (PDR / k-induction) with `REACHED` cover witnesses on SharpHDL-emitted `RoundRobinArbiter`, `SyncFifo`, `StreamSkidBuffer`, and multi-clock `AsyncFifo` Gray-code single-bit transitions.
+- **Real iCE40 Bitstreams (`yosys` → `nextpnr-ice40` → `icepack`):** Nandland Go Board (`hx1k-vq100`, `162.42 MHz` vs 25 MHz target, `87 LUTs`, `32,220 B` `.bin`) and 1BitSquared iCEBreaker (`up5k-sg48`, `105.80 MHz` vs 12 MHz target, `20 LUTs`, `104,090 B` `.bin`).
+- **Multi-Clock 64-bit DAG JIT (`AsyncRtlSimulator(design, compiled: true)`):** bit-exact parity with interpreter and **6.6×–10.3× speedup** on 20,000-cycle benchmarks.
+- **MCP + Railway Tooling (`tools/SharpHDL.Mcp`):** 5 typed stdio MCP tools (`sharphdl_tool_run`, `sharphdl_documentation_build`, `sharphdl_equivalence_qualify`, `sharphdl_rtl_ice40_build`, `sharphdl_formal_veloformal`).
+
+---
+
+## Repository Guide & Continuation Records
 
 The [Z80 architectural test core](examples/Z80/README.md) exercises scheduled Core
 IR and generated RTL with pinned independent instruction vectors, machine-code
@@ -27,8 +58,8 @@ shared cancellable HDL runner, retained execution manifests and subsequent
 equivalence/scheduling/performance/documentation qualification.
 
 The [local MCP tool server](tools/SharpHDL.Mcp/README.md) exposes HDL-tool
-execution, documentation builds and equivalence qualification through shared
-typed registrations used by their CLIs.
+execution, documentation builds, equivalence qualification, iCE40 bitstream builds,
+and VeloFormal verification through shared typed registrations.
 [Command coverage](docs/COMMAND_COVERAGE.md) tracks the remaining adapters.
 
 > **Development design:** [Feature parity and competitive coverage](docs/FEATURE_PARITY.md) · [Architecture and implementation record](docs/DESIGN.md) · [Product requirements](docs/PRODUCT_REQUIREMENTS.md) · [Testing strategy](docs/TEST_STRATEGY.md). Capability and performance claims require recorded execution evidence; dormant CI definitions do not constitute verification.

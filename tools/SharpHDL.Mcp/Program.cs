@@ -18,7 +18,9 @@ McpServerTool[] tools =
 [
     CreateTool(ToolCommandRegistry.Command, result => result.ExitCode != 0),
     CreateTool(DocumentationCommand.Command, result => result.Status != CampaignStatus.Success),
-    CreateTool(EquivalenceCommand.Command, result => result.Status != CampaignStatus.Success)
+    CreateTool(EquivalenceCommand.Command, result => result.Status != CampaignStatus.Success),
+    CreateTool(Ice40BitstreamRunner.Command, result => result.Campaign.Status != CampaignStatus.Success),
+    CreateTool(VeloFormalRunner.Command, result => result.Status != CampaignStatus.Success)
 ];
 builder.Services.AddMcpServer().WithStdioServerTransport().WithTools(tools);
 await builder.Build().RunAsync();

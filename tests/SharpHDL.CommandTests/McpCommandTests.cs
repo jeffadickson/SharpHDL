@@ -40,6 +40,7 @@ public sealed class McpCommandTests
     [Theory]
     [InlineData("sharphdl_documentation_build")]
     [InlineData("sharphdl_equivalence_qualify")]
+    [InlineData("sharphdl_formal_veloformal")]
     public async Task Campaign_tools_reject_missing_input_without_breaking_the_session(string tool)
     {
         await using var client = await ConnectAsync();
@@ -49,7 +50,19 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.Equal("validate", result.GetProperty("stage").GetString());
-        Assert.Equal(3, (await client.ListToolsAsync()).Count);
+        Assert.Equal(5, (await client.ListToolsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Ice40_build_tool_rejects_missing_input_without_breaking_the_session()
+    {
+        await using var client = await ConnectAsync();
+        var response = await client.CallToolAsync("sharphdl_rtl_ice40_build",
+            new Dictionary<string, object?> { ["request"] = null });
+        Assert.True(response.IsError);
+        var result = Outcome(response);
+        Assert.Equal("InvalidInput", result.GetProperty("campaign").GetProperty("status").GetString());
+        Assert.Equal(5, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -89,7 +102,8 @@ public sealed class McpCommandTests
         await using var client = await ConnectAsync();
         var tools = await client.ListToolsAsync();
         var expected = new[] { ToolCommandRegistry.Command.Descriptor,
-            DocumentationCommand.Command.Descriptor, EquivalenceCommand.Command.Descriptor };
+            DocumentationCommand.Command.Descriptor, EquivalenceCommand.Command.Descriptor,
+            Ice40BitstreamRunner.Command.Descriptor, VeloFormalRunner.Command.Descriptor };
         Assert.Equal(expected.Select(item => item.McpName).Order(), tools.Select(item => item.Name).Order());
         Assert.All(tools, tool => Assert.Contains("request", tool.JsonSchema.GetRawText()));
         string cliEvidence = NewEvidence();
@@ -138,7 +152,7 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.False(Directory.Exists(output));
-        Assert.Equal(3, (await client.ListToolsAsync()).Count);
+        Assert.Equal(5, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -148,7 +162,7 @@ public sealed class McpCommandTests
         var response = await client.CallToolAsync("sharphdl_tool_run",
             new Dictionary<string, object?> { ["request"] = "not an object" });
         Assert.True(response.IsError);
-        Assert.Equal(3, (await client.ListToolsAsync()).Count);
+        Assert.Equal(5, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -174,7 +188,7 @@ public sealed class McpCommandTests
                 await Task.Delay(50);
             using var retained = JsonDocument.Parse(await File.ReadAllTextAsync(manifest));
             Assert.Equal("Cancelled", retained.RootElement.GetProperty("Status").GetString());
-            Assert.Equal(3, (await client.ListToolsAsync()).Count);
+            Assert.Equal(5, (await client.ListToolsAsync()).Count);
         }
         finally
         {

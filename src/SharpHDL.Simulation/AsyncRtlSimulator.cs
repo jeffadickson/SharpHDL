@@ -82,12 +82,17 @@ public sealed class AsyncRtlSimulator
     private readonly RtlDesign design;
     private readonly Dictionary<RtlSignal, BigInteger> state = new();
     private readonly Dictionary<LoweredMemory, BigInteger[]> memoryImages = new();
-    private readonly List<object> topoCombSteps = new(); // RtlSignal or LoweredMemoryReadPort
+    private readonly List<object> topoCombSteps = new(); // RtlSignal or (LoweredMemory, LoweredMemoryReadPort)
     private readonly HashSet<RtlSignal> drivenSignals = new();
     private readonly Dictionary<string, ClockSchedule> clocks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<TaskCompletionSource>> tickWaiters = new(StringComparer.Ordinal);
     private readonly List<(long WakeTimePs, TaskCompletionSource Tcs)> delayWaiters = new();
     private readonly List<Func<SimContext, Task>> testbenches = new();
+
+    private readonly CompiledRtlKernel? compiledKernel;
+    private readonly ulong[]? stateU64;
+    private readonly ulong[][]? memU64;
+    private readonly Dictionary<string, ulong[]>? pendingU64;
 
     private bool recordVcd;
     private readonly Dictionary<RtlSignal, string> vcdIds = new();
@@ -98,10 +103,13 @@ public sealed class AsyncRtlSimulator
     /// <summary>Current simulation timestamp in picoseconds.</summary>
     public long TimePs { get; private set; }
 
+    /// <summary>True when executing via the compiled 64-bit .NET Expression-tree DAG JIT kernel.</summary>
+    public bool IsCompiled => compiledKernel is not null;
+
     /// <summary>When true, failing hardware <c>Assert</c> checks throw <see cref="RtlAssertionException"/>.</summary>
     public bool CheckAssertions { get; set; } = true;
 
-    public AsyncRtlSimulator(RtlDesign design)
+    public AsyncRtlSimulator(RtlDesign design, bool compiled = false)
     {
         this.design = design ?? throw new ArgumentNullException(nameof(design));
 
@@ -124,6 +132,29 @@ public sealed class AsyncRtlSimulator
             foreach (var rp in mem.ReadPorts) drivenSignals.Add(rp.Data);
 
         BuildCombinationalSchedule();
+
+        if (compiled)
+        {
+            compiledKernel = CompiledRtlKernel.TryCompile(design, topoCombSteps);
+            if (compiledKernel is not null)
+            {
+                stateU64 = new ulong[compiledKernel.SignalSlots.Count];
+                foreach (var (sig, slot) in compiledKernel.SignalSlots)
+                    stateU64[slot] = state.TryGetValue(sig, out var v) ? (ulong)v : (ulong)sig.InitBits;
+
+                memU64 = new ulong[design.AllMemories.Count][];
+                for (int i = 0; i < design.AllMemories.Count; i++)
+                {
+                    var m = design.AllMemories[i];
+                    memU64[i] = m.Init.Select(v => (ulong)v).ToArray();
+                }
+
+                pendingU64 = new Dictionary<string, ulong[]>(StringComparer.Ordinal);
+                foreach (var (domName, plan) in compiledKernel.Domains)
+                    pendingU64[domName] = new ulong[plan.Registers.Length];
+            }
+        }
+
         SettleCombinational(checkAssertions: false);
     }
 
@@ -179,6 +210,8 @@ public sealed class AsyncRtlSimulator
     public BigInteger Get(RtlSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
+        if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
+            return stateU64![slot];
         return state.TryGetValue(signal, out var v) ? v : signal.InitBits;
     }
 
@@ -191,10 +224,16 @@ public sealed class AsyncRtlSimulator
         ArgumentNullException.ThrowIfNull(signal);
         if (drivenSignals.Contains(signal))
             throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
-        state[signal] = signal.Shape.NormalizeBits(value);
+        var norm = signal.Shape.NormalizeBits(value);
+        if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
+            stateU64![slot] = (ulong)norm;
+        else
+            state[signal] = norm;
         SettleCombinational(checkAssertions: false);
         if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
     }
+
+    public void Set(RtlSignal signal, bool value) => Set(signal, value ? 1 : 0);
 
     public void SetReset(string domain, bool active)
     {
@@ -203,17 +242,26 @@ public sealed class AsyncRtlSimulator
         if (dom.Rst is null)
             throw new InvalidOperationException($"Clock domain '{domain}' is reset-less.");
 
-        var prev = state[dom.Rst];
+        var prev = Get(dom.Rst);
         BigInteger next = active ? 1 : 0;
-        state[dom.Rst] = next;
-
-        // Asynchronous reset takes effect immediately on rising edge or while high.
-        if (dom.AsyncReset && active && design.AllSyncDrivers.TryGetValue(domain, out var regs))
+        if (compiledKernel is not null)
         {
-            foreach (var reg in regs.Keys)
+            stateU64![compiledKernel.SignalSlots[dom.Rst]] = active ? 1UL : 0UL;
+            if (dom.AsyncReset && active && compiledKernel.Domains.TryGetValue(domain, out var plan))
             {
-                if (!reg.ResetLess)
-                    state[reg] = reg.InitBits;
+                for (int i = 0; i < plan.Registers.Length; i++)
+                    if (!plan.ResetLess[i])
+                        stateU64[plan.RegisterSlots[i]] = plan.ResetBits[i];
+            }
+        }
+        else
+        {
+            state[dom.Rst] = next;
+            if (dom.AsyncReset && active && design.AllSyncDrivers.TryGetValue(domain, out var regs))
+            {
+                foreach (var reg in regs.Keys)
+                    if (!reg.ResetLess)
+                        state[reg] = reg.InitBits;
             }
         }
 
@@ -321,6 +369,18 @@ public sealed class AsyncRtlSimulator
     {
         TimePs = nextTime;
 
+        // Snapshot derived (non-scheduled) clock domain levels prior to toggling scheduled clocks.
+        List<(ClockDomain Domain, bool PrevLevel)>? derivedBefore = null;
+        if (design.Domains.Count > clocks.Count)
+        {
+            derivedBefore = new List<(ClockDomain, bool)>(design.Domains.Count - clocks.Count);
+            foreach (var (dName, dom) in design.Domains)
+            {
+                if (!clocks.ContainsKey(dName))
+                    derivedBefore.Add((dom, !Get(dom.Clk).IsZero));
+            }
+        }
+
         // 1. Toggle every clock due at this timestamp and detect active edges.
         var activeDomains = new List<ClockDomain>();
         foreach (var sched in clocks.Values)
@@ -329,11 +389,28 @@ public sealed class AsyncRtlSimulator
             bool nextLevel = !sched.CurrentLevel;
             sched.CurrentLevel = nextLevel;
             sched.NextEdgePs = nextTime + sched.HalfPeriodPs;
-            state[sched.Domain.Clk] = nextLevel ? 1 : 0;
+            if (compiledKernel is not null)
+                stateU64![compiledKernel.SignalSlots[sched.Domain.Clk]] = nextLevel ? 1UL : 0UL;
+            else
+                state[sched.Domain.Clk] = nextLevel ? 1 : 0;
 
             bool isActiveEdge = (sched.Domain.ClkEdge == ClockEdge.Pos && nextLevel)
                              || (sched.Domain.ClkEdge == ClockEdge.Neg && !nextLevel);
             if (isActiveEdge) activeDomains.Add(sched.Domain);
+        }
+
+        // Propagate clock transitions into combinationally driven local/derived domains (e.g. ResetSynchronizer).
+        if (derivedBefore is not null)
+        {
+            SettleCombinational(checkAssertions: false);
+            foreach (var (dom, prevLevel) in derivedBefore)
+            {
+                bool curLevel = !Get(dom.Clk).IsZero;
+                if (curLevel == prevLevel) continue;
+                bool isActiveEdge = (dom.ClkEdge == ClockEdge.Pos && curLevel)
+                                 || (dom.ClkEdge == ClockEdge.Neg && !curLevel);
+                if (isActiveEdge) activeDomains.Add(dom);
+            }
         }
 
         // 2. Atomic multi-domain edge evaluation: sample pre-edge values across ALL simultaneously firing domains.
@@ -344,82 +421,160 @@ public sealed class AsyncRtlSimulator
             var activeDomainNames = activeDomains.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
 
             // Check synchronous formal assertions on active domains (when not in reset).
-            if (CheckAssertions)
+            if (CheckAssertions && design.AllFormalChecks.Count > 0)
             {
                 foreach (var check in design.AllFormalChecks)
                 {
                     if (check.Kind != FormalKind.Assert || !activeDomainNames.Contains(check.Domain)) continue;
                     var dom = design.Domains[check.Domain];
-                    bool inReset = dom.Rst is not null && state[dom.Rst] != 0;
+                    bool inReset = dom.Rst is not null && Get(dom.Rst) != 0;
                     if (!inReset && EvaluateValue(check.Condition).IsZero)
                         throw new RtlAssertionException(check.Domain, TimePs, check.Message);
                 }
             }
 
-            // Sample next-state values for every register in firing domains.
-            var pendingRegs = new Dictionary<RtlSignal, BigInteger>();
-            foreach (var dom in activeDomains)
+            if (compiledKernel is not null)
             {
-                if (!design.AllSyncDrivers.TryGetValue(dom.Name, out var regs)) continue;
-                bool inReset = dom.Rst is not null && state[dom.Rst] != 0;
-                foreach (var (reg, nextExpr) in regs)
-                {
-                    if (inReset && !reg.ResetLess)
-                        pendingRegs[reg] = reg.InitBits;
-                    else
-                        pendingRegs[reg] = reg.Shape.NormalizeBits(EvaluateValue(nextExpr));
-                }
-            }
+                var s64 = stateU64!;
+                var m64 = memU64!;
+                var slots = compiledKernel.SignalSlots;
 
-            // Sample memory writes & synchronous reads before committing.
-            var pendingMemWrites = new List<(LoweredMemory Mem, int Addr, BigInteger Data)>();
-            var pendingMemReads = new List<(LoweredMemory Mem, LoweredMemoryReadPort Port, int Addr, bool En)>();
-
-            foreach (var mem in design.AllMemories)
-            {
-                foreach (var wp in mem.WritePorts)
+                // Evaluate all next-state register cones from pre-edge state via fused JIT delegates.
+                foreach (var dom in activeDomains)
                 {
-                    if (!activeDomainNames.Contains(wp.Domain)) continue;
-                    if (state[wp.En] != 0)
+                    if (!compiledKernel.Domains.TryGetValue(dom.Name, out var plan)) continue;
+                    var pending = pendingU64![dom.Name];
+                    bool inReset = dom.Rst is not null && s64[slots[dom.Rst]] != 0;
+                    plan.EvaluateNextState(s64, pending);
+                    if (inReset)
                     {
-                        int addr = (int)state[wp.Addr];
-                        if (addr >= 0 && addr < mem.Depth)
-                            pendingMemWrites.Add((mem, addr, mem.ElementShape.NormalizeBits(state[wp.Data])));
+                        for (int i = 0; i < plan.Registers.Length; i++)
+                            if (!plan.ResetLess[i])
+                                pending[i] = plan.ResetBits[i];
                     }
                 }
-                foreach (var rp in mem.ReadPorts)
+
+                // Sample and commit memories in compiled ulong[][] images.
+                if (design.AllMemories.Count > 0)
                 {
-                    if (!activeDomainNames.Contains(rp.Domain)) continue;
-                    pendingMemReads.Add((mem, rp, (int)state[rp.Addr], state[rp.En] != 0));
+                    var pendingWrites = new List<(int MemIdx, int Addr, ulong Data)>();
+                    var pendingReads = new List<(int MemIdx, int DataSlot, int Addr, bool En, bool Transparent)>();
+                    for (int mi = 0; mi < design.AllMemories.Count; mi++)
+                    {
+                        var mem = design.AllMemories[mi];
+                        ulong mask = mem.ElementShape.Width >= 64 ? ulong.MaxValue : (1UL << mem.ElementShape.Width) - 1UL;
+                        foreach (var wp in mem.WritePorts)
+                        {
+                            if (!activeDomainNames.Contains(wp.Domain)) continue;
+                            if (s64[slots[wp.En]] != 0)
+                            {
+                                int addr = (int)s64[slots[wp.Addr]];
+                                if (addr >= 0 && addr < mem.Depth)
+                                    pendingWrites.Add((mi, addr, s64[slots[wp.Data]] & mask));
+                            }
+                        }
+                        foreach (var rp in mem.ReadPorts)
+                        {
+                            if (!activeDomainNames.Contains(rp.Domain)) continue;
+                            pendingReads.Add((mi, slots[rp.Data], (int)s64[slots[rp.Addr]], s64[slots[rp.En]] != 0, rp.Transparent));
+                        }
+                    }
+
+                    var nonTransp = new List<(int DataSlot, ulong Val)>();
+                    foreach (var (mi, dataSlot, addr, en, transp) in pendingReads)
+                    {
+                        if (!en || transp) continue;
+                        var img = m64[mi];
+                        nonTransp.Add((dataSlot, (addr >= 0 && addr < img.Length) ? img[addr] : 0UL));
+                    }
+                    foreach (var (mi, addr, data) in pendingWrites)
+                        m64[mi][addr] = data;
+                    foreach (var (dataSlot, val) in nonTransp)
+                        s64[dataSlot] = val;
+                    foreach (var (mi, dataSlot, addr, en, transp) in pendingReads)
+                    {
+                        if (!en || !transp) continue;
+                        var img = m64[mi];
+                        s64[dataSlot] = (addr >= 0 && addr < img.Length) ? img[addr] : 0UL;
+                    }
+                }
+
+                // Commit all registers atomically.
+                foreach (var dom in activeDomains)
+                {
+                    if (!compiledKernel.Domains.TryGetValue(dom.Name, out var plan)) continue;
+                    var pending = pendingU64![dom.Name];
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                        s64[plan.RegisterSlots[i]] = pending[i];
                 }
             }
-
-            // Capture non-transparent read values before memory writes commit.
-            var sampledNonTransparentReads = new Dictionary<RtlSignal, BigInteger>();
-            foreach (var (mem, rp, addr, en) in pendingMemReads)
+            else
             {
-                if (!en || rp.Transparent) continue;
-                var img = memoryImages[mem];
-                sampledNonTransparentReads[rp.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
+                // Sample next-state values for every register in firing domains.
+                var pendingRegs = new Dictionary<RtlSignal, BigInteger>();
+                foreach (var dom in activeDomains)
+                {
+                    if (!design.AllSyncDrivers.TryGetValue(dom.Name, out var regs)) continue;
+                    bool inReset = dom.Rst is not null && state[dom.Rst] != 0;
+                    foreach (var (reg, nextExpr) in regs)
+                    {
+                        if (inReset && !reg.ResetLess)
+                            pendingRegs[reg] = reg.InitBits;
+                        else
+                            pendingRegs[reg] = reg.Shape.NormalizeBits(EvaluateValue(nextExpr));
+                    }
+                }
+
+                // Sample memory writes & synchronous reads before committing.
+                var pendingMemWrites = new List<(LoweredMemory Mem, int Addr, BigInteger Data)>();
+                var pendingMemReads = new List<(LoweredMemory Mem, LoweredMemoryReadPort Port, int Addr, bool En)>();
+
+                foreach (var mem in design.AllMemories)
+                {
+                    foreach (var wp in mem.WritePorts)
+                    {
+                        if (!activeDomainNames.Contains(wp.Domain)) continue;
+                        if (state[wp.En] != 0)
+                        {
+                            int addr = (int)state[wp.Addr];
+                            if (addr >= 0 && addr < mem.Depth)
+                                pendingMemWrites.Add((mem, addr, mem.ElementShape.NormalizeBits(state[wp.Data])));
+                        }
+                    }
+                    foreach (var rp in mem.ReadPorts)
+                    {
+                        if (!activeDomainNames.Contains(rp.Domain)) continue;
+                        pendingMemReads.Add((mem, rp, (int)state[rp.Addr], state[rp.En] != 0));
+                    }
+                }
+
+                // Capture non-transparent read values before memory writes commit.
+                var sampledNonTransparentReads = new Dictionary<RtlSignal, BigInteger>();
+                foreach (var (mem, rp, addr, en) in pendingMemReads)
+                {
+                    if (!en || rp.Transparent) continue;
+                    var img = memoryImages[mem];
+                    sampledNonTransparentReads[rp.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
+                }
+
+                // Commit memory writes.
+                foreach (var (mem, addr, data) in pendingMemWrites)
+                    memoryImages[mem][addr] = data;
+
+                // Commit non-transparent and transparent synchronous reads.
+                foreach (var (sig, val) in sampledNonTransparentReads)
+                    state[sig] = val;
+                foreach (var (mem, rp, addr, en) in pendingMemReads)
+                {
+                    if (!en || !rp.Transparent) continue;
+                    var img = memoryImages[mem];
+                    state[rp.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
+                }
+
+                // Commit registers atomically.
+                foreach (var (reg, val) in pendingRegs)
+                    state[reg] = val;
             }
-
-            // Commit memory writes.
-            foreach (var (mem, addr, data) in pendingMemWrites)
-                memoryImages[mem][addr] = data;
-
-            // Commit non-transparent and transparent synchronous reads.
-            foreach (var (sig, val) in sampledNonTransparentReads)
-                state[sig] = val;
-            foreach (var (mem, rp, addr, en) in pendingMemReads)
-            {
-                if (!en || !rp.Transparent) continue;
-                var img = memoryImages[mem];
-                state[rp.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
-            }
-
-            // Commit registers atomically.
-            foreach (var (reg, val) in pendingRegs)
-                state[reg] = val;
 
             SettleCombinational(checkAssertions: true);
         }
@@ -498,22 +653,71 @@ public sealed class AsyncRtlSimulator
 
     private void SettleCombinational(bool checkAssertions)
     {
-        foreach (var step in topoCombSteps)
+        void RunCombPass()
         {
-            if (step is RtlSignal sig)
+            if (compiledKernel is not null)
             {
-                var expr = design.AllCombDrivers[sig];
-                state[sig] = sig.Shape.NormalizeBits(EvaluateValue(expr));
+                compiledKernel.SettleComb(stateU64!, memU64!);
             }
-            else if (step is ValueTuple<LoweredMemory, LoweredMemoryReadPort> memRead)
+            else
             {
-                var img = memoryImages[memRead.Item1];
-                int addr = (int)state[memRead.Item2.Addr];
-                state[memRead.Item2.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
+                foreach (var step in topoCombSteps)
+                {
+                    if (step is RtlSignal sig)
+                    {
+                        var expr = design.AllCombDrivers[sig];
+                        state[sig] = sig.Shape.NormalizeBits(EvaluateValue(expr));
+                    }
+                    else if (step is ValueTuple<LoweredMemory, LoweredMemoryReadPort> memRead)
+                    {
+                        var img = memoryImages[memRead.Item1];
+                        int addr = (int)state[memRead.Item2.Addr];
+                        state[memRead.Item2.Data] = (addr >= 0 && addr < img.Length) ? img[addr] : BigInteger.Zero;
+                    }
+                }
             }
         }
 
-        if (checkAssertions && CheckAssertions)
+        RunCombPass();
+
+        // Enforce asynchronous reset domains immediately (without waiting for a clock edge).
+        bool asyncResetChanged = false;
+        foreach (var (domName, dom) in design.Domains)
+        {
+            if (!dom.AsyncReset || dom.Rst is null) continue;
+            if (Get(dom.Rst).IsZero) continue;
+            if (compiledKernel is not null)
+            {
+                if (compiledKernel.Domains.TryGetValue(domName, out var plan))
+                {
+                    var s64 = stateU64!;
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                    {
+                        if (!plan.ResetLess[i] && s64[plan.RegisterSlots[i]] != plan.ResetBits[i])
+                        {
+                            s64[plan.RegisterSlots[i]] = plan.ResetBits[i];
+                            asyncResetChanged = true;
+                        }
+                    }
+                }
+            }
+            else if (design.AllSyncDrivers.TryGetValue(domName, out var regs))
+            {
+                foreach (var reg in regs.Keys)
+                {
+                    if (!reg.ResetLess && state[reg] != reg.InitBits)
+                    {
+                        state[reg] = reg.InitBits;
+                        asyncResetChanged = true;
+                    }
+                }
+            }
+        }
+
+        if (asyncResetChanged)
+            RunCombPass();
+
+        if (checkAssertions && CheckAssertions && design.AllFormalChecks.Count > 0)
         {
             foreach (var check in design.AllFormalChecks)
             {
@@ -534,7 +738,7 @@ public sealed class AsyncRtlSimulator
                 return c.RawBits;
 
             case RtlSignal s:
-                return state.TryGetValue(s, out var v) ? v : s.InitBits;
+                return Get(s);
 
             case CastValue cast:
                 return cast.Shape.NormalizeBits(EvaluateValue(cast.Source));
@@ -647,7 +851,7 @@ public sealed class AsyncRtlSimulator
         StringBuilder? changes = null;
         foreach (var (sig, id) in vcdIds)
         {
-            var cur = state[sig];
+            var cur = Get(sig);
             if (!forceAll && vcdLastValues.TryGetValue(sig, out var prev) && prev == cur)
                 continue;
             vcdLastValues[sig] = cur;

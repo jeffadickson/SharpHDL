@@ -22,6 +22,7 @@ public abstract class BoardPlatform : IPlatform
     private readonly Dictionary<(string Name, int Index), BoardPinResource> resources = new();
     private readonly Dictionary<(string Name, int Index), RtlSignal> requested = new();
     private readonly List<(RtlSignal Signal, string Pin)> pinBindings = new();
+    private readonly List<RtlSignal> requestedSignals = new();
 
     public abstract string Name { get; }
     public abstract string Device { get; }
@@ -51,6 +52,7 @@ public abstract class BoardPlatform : IPlatform
         var signal = RtlSignal.Bit($"{resourceName}_{index}");
         requested[key] = signal;
         pinBindings.Add((signal, spec.Pin));
+        requestedSignals.Add(signal);
         return signal;
     }
 
@@ -63,11 +65,14 @@ public abstract class BoardPlatform : IPlatform
         ArgumentNullException.ThrowIfNull(design);
         requested.Clear();
         pinBindings.Clear();
+        requestedSignals.Clear();
 
         var wrapper = new BoardTopWrapper(design, this);
+        // Pass the live requestedSignals list: Request(...) populates it during elaboration
+        // before RtlDesign.Elaborate resolves top-level ports.
         var elaborated = RtlDesign.Elaborate(
             wrapper,
-            ports: pinBindings.Select(b => b.Signal).ToArray(),
+            ports: requestedSignals,
             name: topName ?? design.GetType().Name,
             platform: this);
 
@@ -126,5 +131,26 @@ public sealed class GoBoardPlatform : BoardPlatform
         string[] seg2 = ["100", "99", "97", "95", "94", "8", "96"];
         for (int i = 0; i < seg2.Length; i++)
             RegisterPin("seg2", i, seg2[i], PinDirection.Output);
+    }
+}
+
+/// <summary>
+/// Concrete platform for the 1BitSquared iCEBreaker v1.0e (Lattice iCE40 UP5K SG48, 12 MHz oscillator).
+/// </summary>
+public sealed class IceBreakerPlatform : BoardPlatform
+{
+    public override string Name => "iCEBreaker";
+    public override string Device => "up5k";
+    public override string Package => "sg48";
+    public override string DefaultClockPin => "35";
+    public override double DefaultClockFrequencyMHz => 12.0;
+
+    public IceBreakerPlatform()
+    {
+        RegisterPin("led_g", 0, "37", PinDirection.Output);
+        RegisterPin("led_r", 0, "11", PinDirection.Output);
+        RegisterPin("button", 0, "10", PinDirection.Input);
+        RegisterPin("uart_rx", 0, "6", PinDirection.Input);
+        RegisterPin("uart_tx", 0, "9", PinDirection.Output);
     }
 }
