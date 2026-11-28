@@ -136,4 +136,43 @@ module RoundRobinArbiterSpec {
       assert CyclicDist(nextPtr, i, n) == di - dg - 1;
     }
   }
+
+  function Pow2(k: nat): nat
+    ensures Pow2(k) >= 1
+    decreases k
+  {
+    if k == 0 then 1 else 2 * Pow2(k - 1)
+  }
+
+  function BitAt(mask: nat, k: nat): bool {
+    (mask / Pow2(k)) % 2 == 1
+  }
+
+  function ReqFromMask(reqMask: nat, n: nat): seq<bool>
+    requires n >= 2
+    ensures |ReqFromMask(reqMask, n)| == n
+  {
+    seq(n, (k: nat) => BitAt(reqMask, k))
+  }
+
+  /// Executable hardware-boundary oracle returning (grantMask, valid, grantIdx, nextPtr).
+  function ArbitrateMask(reqMask: nat, ptr: nat, n: nat): (nat, bool, nat, nat)
+    requires n >= 2 && ptr < n
+  {
+    var req := ReqFromMask(reqMask, n);
+    var (_, valid, idx, nextPtr) := Arbitrate(req, ptr);
+    if !valid then (0, false, 0, nextPtr)
+    else (Pow2(idx), true, idx, nextPtr)
+  }
+
+  lemma ArbitrateMaskMatchesSpec(reqMask: nat, ptr: nat, n: nat)
+    requires n >= 2 && ptr < n
+    ensures var (gMask, valid, idx, nextPtr) := ArbitrateMask(reqMask, ptr, n);
+            nextPtr < n &&
+            (valid ==> idx < n && gMask == Pow2(idx) && BitAt(reqMask, idx)) &&
+            (!valid ==> gMask == 0 && idx == 0)
+  {
+    var req := ReqFromMask(reqMask, n);
+    MutualExclusionAndValidity(req, ptr);
+  }
 }

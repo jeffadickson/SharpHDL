@@ -87,4 +87,13 @@ module StreamSkidBufferSpec {
     ensures InReady(Step(s, true, inPayload, true))
   {
   }
+
+  /// Theorem: Backpressure stability (matches VeloFormal Skid8Contract invariant):
+  /// if downstream stalls (!outReady) while output is valid, outValid stays true and outPayload stays unchanged.
+  lemma BackpressureStability(s: SkidState, inValid: bool, inPayload: nat)
+    requires ValidSkid(s) && OutValid(s)
+    ensures var next := Step(s, inValid, inPayload, false);
+            OutValid(next) && OutPayload(next) == OutPayload(s)
+  {
+  }
 }

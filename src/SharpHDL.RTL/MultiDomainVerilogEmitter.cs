@@ -91,8 +91,9 @@ public static class MultiDomainVerilogEmitter
             if (v is RtlSignal s) return SigName(s);
             string name = $"__tmp_{++tmpIdx}";
             string signed = v.Signed ? " signed" : "";
+            string rhs = EmitExpr(v);
             temps.AppendLine($"  wire{signed}{RangeStr(v.Width)} {name};");
-            temps.AppendLine($"  assign {name} = {EmitExpr(v)};");
+            temps.AppendLine($"  assign {name} = {rhs};");
             return name;
         }
 
@@ -105,7 +106,7 @@ public static class MultiDomainVerilogEmitter
             SliceValue sl => sl.Width == 1
                 ? $"{AsWire(sl.Source)}[{sl.Start}]"
                 : $"{AsWire(sl.Source)}[{sl.Stop - 1}:{sl.Start}]",
-            ConcatValue cat => $"{{{string.Join(", ", cat.Parts.Reverse().Select(EmitExpr))}}}",
+            ConcatValue cat => $"{{{string.Join(", ", cat.Parts.Reverse().Select(p => p is RtlSignal or Const ? EmitExpr(p) : AsWire(p)))}}}",
             ReplicateValue rep => $"{{{rep.Count}{{{EmitExpr(rep.Source)}}}}}",
             UnaryValue u => u.Op switch
             {
@@ -311,7 +312,8 @@ public static class MultiDomainVerilogEmitter
             var wire = asWire(r.Source);
             return $"{{{{{pad}{{{wire}[{srcW - 1}]}}}}, {wire}}}";
         }
-        return $"{{{pad}'d0, {emit(r.Source)}}}";
+        string srcRef = r.Source is RtlSignal or Const ? emit(r.Source) : asWire(r.Source);
+        return $"{{{pad}'d0, {srcRef}}}";
     }
 
     private static string RangeStr(int width) => width <= 1 ? "" : $" [{width - 1}:0]";
