@@ -1,6 +1,6 @@
 # Local tool execution through MCP
 
-The stdio server exposes seven shared typed command registrations.
+The stdio server exposes ten shared typed command registrations.
 `sharphdl_tool_run` invokes `sharphdl.tool.run`, also used by ToolCli.
 It executes the caller's trusted local program, can modify files, and has no
 general undo operation. Run it with the same permissions as the local CLI.
@@ -62,7 +62,7 @@ The adapter pins ModelContextProtocol 2.4.0 and Microsoft.Extensions.Hosting
 preserves the dependency boundary of the existing runner. HTTP hosting,
 authentication and the remaining application command adapters are open work.
 
-Six additional tools invoke the same typed registrations as the campaign CLIs and RTL/formal/simulation runners.
+Nine additional tools invoke the same typed registrations as the campaign CLIs and RTL/formal/simulation/certifying/timing runners.
 
 | MCP tool | Request fields |
 | --- | --- |
@@ -70,8 +70,11 @@ Six additional tools invoke the same typed registrations as the campaign CLIs an
 | `sharphdl_equivalence_qualify` | `evidenceDirectory`, optional `solverOnly` |
 | `sharphdl_rtl_ice40_build` | `rtlilPath`, `pcfPath`, `topModule`, `device`, `package`, `frequencyMHz`, `evidenceDirectory`, optional `timeoutMilliseconds` |
 | `sharphdl_rtl_gowin_build` | `rtlilPath`, `cstPath`, `topModule`, `device`, `family`, `frequencyMHz`, `evidenceDirectory`, optional `toolchainBinDirectory`, `timeoutMilliseconds` |
-| `sharphdl_formal_veloformal` | `mode`, `rtlPath`, `evidenceDirectory`, optional `specPath`, `topModule`, `engine`, `depth`, `graySignal`, `executablePath`, `timeoutMilliseconds`, `multiClock`, `reportPath`, `gateRtlPath`, `gateTopModule`, `latencyGold`, `latencyGate`, `skipCycles`, `resetSignal`, `resetActiveLow`, `wrEnSignal`, `rdEnSignal`, `addrSignal`, `wDataSignal`, `rDataSignal`, `fsmSignal`, `checkOverflow` |
+| `sharphdl_formal_veloformal` | `mode`, `rtlPath`, `evidenceDirectory`, optional `specPath`, `topModule`, `engine`, `depth`, `graySignal`, `executablePath`, `timeoutMilliseconds`, `multiClock`, `reportPath`, `gateRtlPath`, `gateTopModule`, `latencyGold`, `latencyGate`, `skipCycles`, `resetSignal`, `resetActiveLow`, `wrEnSignal`, `rdEnSignal`, `addrSignal`, `wDataSignal`, `rDataSignal`, `fsmSignal`, `checkOverflow`, `vcdDirectory`, `vcdPath`, `xTargetSignals`, `xSourceSignals` |
 | `sharphdl_sim_verilator` | `mode` (`lint`/`sim`), `rtlPath`, `topModule`, `evidenceDirectory`, optional `testbenchCppPath`, `toolchainBinDirectory`, `timeoutMilliseconds` |
+| `sharphdl_certify_equiv` | `goldRtlPath`, `gateRtlPath`, `latencyGold`, `evidenceDirectory`, optional `goldTopModule`, `gateTopModule`, `latencyGate`, `skipCycles`, `depth`, `engine`, `retimingWitnessJsonPath`, `veloFormalExecutablePath`, `timeoutMilliseconds` |
+| `sharphdl_timing_attribute` | `pnrLogPath`, `evidenceDirectory`, optional `synthJsonPath`, `sourceMapPath` |
+| `sharphdl_formal_counterexample` | `vcdPath`, `evidenceDirectory`, optional `sourceMapPath`, `maxFrames` |
 
 Wrap these fields in the `request` argument, as for the runner. Campaign
 results contain operation, status, stage, diagnostic and evidence locations.

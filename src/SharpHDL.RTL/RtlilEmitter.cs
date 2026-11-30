@@ -65,6 +65,8 @@ public static class RtlilEmitter
             if (domainPortSignals.Contains(p.Signal)) continue;
             string dir = p.Direction == PortDirection.In ? "input" : "output";
             string signedAttr = p.Signal.Signed ? " signed" : "";
+            if (p.Signal.BestOrigin is SourceOrigin portOrigin)
+                sb.AppendLine($"  attribute \\src \"{EscapeRtlilString(portOrigin.ToSrcAttribute())}\"");
             sb.AppendLine($"  wire width {p.Signal.Width}{signedAttr} {dir} {portIdx++} \\{WireName(p.Signal)}");
         }
 
@@ -73,6 +75,8 @@ public static class RtlilEmitter
         {
             if (portSignals.Contains(sig) || domainPortSignals.Contains(sig)) continue;
             string signedAttr = sig.Signed ? " signed" : "";
+            if (sig.BestOrigin is SourceOrigin sigOrigin)
+                sb.AppendLine($"  attribute \\src \"{EscapeRtlilString(sigOrigin.ToSrcAttribute())}\"");
             sb.AppendLine($"  wire width {sig.Width}{signedAttr} \\{WireName(sig)}");
         }
 

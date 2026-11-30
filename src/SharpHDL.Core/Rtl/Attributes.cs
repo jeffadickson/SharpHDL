@@ -80,3 +80,39 @@ public sealed class RtlCsrFieldAttribute : Attribute
         Mask = mask;
     }
 }
+
+/// <summary>
+/// Marks a <c>partial</c> class for Roslyn source generation of a tagged Algebraic Data Type (ADT /
+/// discriminated union) with a packed tag + payload bit representation, variant constructors,
+/// exhaustive <c>Match</c>, and Surfer/GTKWave enum-decoder export.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+public sealed class RtlUnionAttribute : Attribute;
+
+/// <summary>Declares one tagged variant on an <see cref="RtlUnionAttribute"/>-annotated partial class.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class RtlVariantAttribute : Attribute
+{
+    public string Name { get; }
+    public int PayloadWidth { get; }
+    public bool Signed { get; set; }
+
+    public RtlVariantAttribute(string name, int payloadWidth = 0)
+    {
+        Name = name;
+        PayloadWidth = payloadWidth;
+    }
+}
+
+/// <summary>
+/// Annotates a field, property, or local variable holding an <see cref="RtlSignal"/> with its owning
+/// clock domain so the Roslyn <c>RtlStaticAnalyzer</c> flags cross-domain mixing (<c>SHDL101</c>) at compile time.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter, Inherited = false, AllowMultiple = false)]
+public sealed class ClockDomainAttribute : Attribute
+{
+    public string DomainName { get; }
+
+    public ClockDomainAttribute(string domainName) => DomainName = domainName;
+}
+

@@ -561,8 +561,10 @@ public sealed class AmaranthRtlTests
             RtlDesign.Elaborate(new LambdaElaboratable(() =>
             {
                 var m = new RtlModule();
+#pragma warning disable SHDL103 // Deliberate multi-domain conflict verifying runtime elaboration guard
                 m.Comb.Drive(badSig, 1);
                 m.Sync.Next(badSig, 0);
+#pragma warning restore SHDL103
                 return m;
             })));
 

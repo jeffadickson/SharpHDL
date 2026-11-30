@@ -3,11 +3,44 @@ using SharpHDL.Core.Rtl;
 
 namespace SharpHDL.HLS;
 
+/// <summary>One registered stage transition inside a lowered pipelined datapath.</summary>
+public sealed record StageEdge(int FromStage, int ToStage, string RegisterName);
+
+/// <summary>
+/// Machine-checkable retiming witness emitted by <see cref="CilToRtlBridge"/> and validated
+/// against the exact <c>PipelineRetiming.ValidSchedule</c> Dafny invariant at the .NET boundary.
+/// </summary>
+public sealed record RetimingWitness(
+    int OperatorDepth,
+    int TotalLatency,
+    IReadOnlyList<StageEdge> StageEdges,
+    bool IsValid,
+    string ExpressionSummary);
+
+/// <summary>
+/// .NET boundary validator mirroring <c>PipelineRetiming.VerifyRetimingSchedule</c> in
+/// <c>tests/dafny/PipelineRetiming.dfy</c>.
+/// </summary>
+public static class RetimingScheduleValidator
+{
+    public static bool Validate(int operatorDepth, int targetLatency, IReadOnlyList<StageEdge> edges)
+    {
+        if (operatorDepth < 0 || targetLatency < operatorDepth || edges is null)
+            return false;
+        foreach (var e in edges)
+        {
+            if (e.FromStage < 0 || e.FromStage >= e.ToStage || e.ToStage > targetLatency)
+                return false;
+        }
+        return true;
+    }
+}
+
 /// <summary>
 /// Result of lowering a pure C# arithmetic/bitwise expression into both a zero-latency combinational
 /// golden reference <see cref="Component"/> and a balanced, latency-<see cref="LatencyCycles"/> pipelined
-/// <see cref="Component"/> (plus an optional elastic ready/valid stream wrapper), ready for formal
-/// equivalence verification via <c>veloformal equiv --latency-gold &lt;L&gt;</c>.
+/// <see cref="Component"/> (plus an optional elastic ready/valid stream wrapper and retiming witness),
+/// ready for formal equivalence verification via <c>veloformal equiv --latency-gold &lt;L&gt;</c>.
 /// </summary>
 public sealed record CilAcceleratorPair(
     Component GoldReference,
@@ -15,7 +48,8 @@ public sealed record CilAcceleratorPair(
     Component ElasticStreamWrapper,
     int LatencyCycles,
     int ResultWidth,
-    IReadOnlyList<(string Name, int Width)> Inputs);
+    IReadOnlyList<(string Name, int Width)> Inputs,
+    RetimingWitness? Witness = null);
 
 /// <summary>
 /// Bridges behavioral C# expressions (from <c>SharpHDL.HLS</c>) directly into Amaranth-style
@@ -30,6 +64,7 @@ public static class CilToRtlBridge
     ///   <item><c>GoldReference</c>: zero-latency combinational reference <see cref="Component"/></item>
     ///   <item><c>PipelinedImplementation</c>: balanced multi-stage pipelined <see cref="Component"/> with exact latency <c>L</c></item>
     ///   <item><c>ElasticStreamWrapper</c>: ready/valid <see cref="StreamSkidBuffer"/>-buffered stream accelerator</item>
+    ///   <item><c>Witness</c>: Dafny-validated <see cref="RetimingWitness"/> recording every stage cut</item>
     /// </list>
     /// </summary>
     public static CilAcceleratorPair CompileExpression(
@@ -37,12 +72,15 @@ public static class CilToRtlBridge
         IReadOnlyDictionary<string, int> inputWidths,
         int resultWidth,
         string domain = "sync",
-        bool resetLess = true)
+        bool resetLess = true,
+        int minLatency = 0)
     {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(inputWidths);
         if (resultWidth is < 1 or > 64)
             throw new ArgumentOutOfRangeException(nameof(resultWidth), "ResultWidth must be in 1..64.");
+        if (minLatency < 0 || minLatency > 64)
+            throw new ArgumentOutOfRangeException(nameof(minLatency), "minLatency must be in 0..64.");
 
         var inputs = new List<(string Name, int Width)>();
         foreach (var p in expression.Parameters)
@@ -54,13 +92,76 @@ public static class CilToRtlBridge
         }
 
         int depth = ComputeOpDepth(expression.Body);
-        int latency = Math.Max(1, depth);
+        int latency = Math.Max(Math.Max(1, depth), minLatency);
+        var stageEdges = CollectScheduleEdges(expression.Body, latency);
+        bool valid = RetimingScheduleValidator.Validate(depth, latency, stageEdges);
+        if (!valid)
+            throw new InvalidOperationException("Internal retiming schedule invariant violation.");
+
+        var witness = new RetimingWitness(depth, latency, stageEdges, valid, expression.ToString());
 
         var gold = new ExpressionReferenceComponent(expression, inputs, resultWidth, domain, resetLess);
         var pipe = new PipelinedExpressionComponent(expression, inputs, resultWidth, latency, domain, resetLess);
         var stream = new ElasticAcceleratorComponent(pipe, inputs, resultWidth, latency, domain);
 
-        return new CilAcceleratorPair(gold, pipe, stream, latency, resultWidth, inputs);
+        return new CilAcceleratorPair(gold, pipe, stream, latency, resultWidth, inputs, witness);
+    }
+
+    private static IReadOnlyList<StageEdge> CollectScheduleEdges(Expression body, int targetLatency)
+    {
+        var edges = new List<StageEdge>();
+        int regIdx = 0;
+
+        int Walk(Expression expr)
+        {
+            switch (expr)
+            {
+                case ParameterExpression or ConstantExpression:
+                    return 0;
+                case UnaryExpression u when u.NodeType == ExpressionType.Convert:
+                    return Walk(u.Operand);
+                case UnaryExpression u:
+                {
+                    int s = Walk(u.Operand);
+                    edges.Add(new StageEdge(s, s + 1, $"hls_s{s + 1}_r{++regIdx}"));
+                    return s + 1;
+                }
+                case BinaryExpression b:
+                {
+                    int ls = Walk(b.Left);
+                    int rs = Walk(b.Right);
+                    int align = Math.Max(ls, rs);
+                    AddDelayEdges(ls, align);
+                    AddDelayEdges(rs, align);
+                    edges.Add(new StageEdge(align, align + 1, $"hls_s{align + 1}_r{++regIdx}"));
+                    return align + 1;
+                }
+                case ConditionalExpression c:
+                {
+                    int ts = Walk(c.Test);
+                    int wts = Walk(c.IfTrue);
+                    int wfs = Walk(c.IfFalse);
+                    int align = Math.Max(ts, Math.Max(wts, wfs));
+                    AddDelayEdges(ts, align);
+                    AddDelayEdges(wts, align);
+                    AddDelayEdges(wfs, align);
+                    edges.Add(new StageEdge(align, align + 1, $"hls_s{align + 1}_r{++regIdx}"));
+                    return align + 1;
+                }
+                default:
+                    throw new NotSupportedException($"Unsupported C# expression node '{expr.NodeType}' in CilToRtlBridge.");
+            }
+        }
+
+        void AddDelayEdges(int from, int to)
+        {
+            for (int s = from; s < to; s++)
+                edges.Add(new StageEdge(s, s + 1, $"hls_d{s + 1}_r{++regIdx}"));
+        }
+
+        int finalStage = Walk(body);
+        AddDelayEdges(finalStage, targetLatency);
+        return edges.AsReadOnly();
     }
 
     private static int ComputeOpDepth(Expression expr) => expr switch

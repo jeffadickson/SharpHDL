@@ -94,9 +94,16 @@ public sealed class AsyncRtlSimulator
     private readonly ulong[][]? memU64;
     private readonly Dictionary<string, ulong[]>? pendingU64;
 
+    private readonly FourStateRtlKernel? fourStateKernel;
+    private readonly FourStateWord[]? state4;
+    private readonly FourStateWord[][]? mem4;
+    private readonly Dictionary<string, FourStateWord[]>? pending4;
+
+    private SimulationCoverageTracker? coverageTracker;
+
     private bool recordVcd;
     private readonly Dictionary<RtlSignal, string> vcdIds = new();
-    private readonly Dictionary<RtlSignal, BigInteger> vcdLastValues = new();
+    private readonly Dictionary<RtlSignal, string> vcdLastStrings = new();
     private readonly StringBuilder vcdBody = new();
     private long lastVcdTimestamp = -1;
 
@@ -106,10 +113,17 @@ public sealed class AsyncRtlSimulator
     /// <summary>True when executing via the compiled 64-bit .NET Expression-tree DAG JIT kernel.</summary>
     public bool IsCompiled => compiledKernel is not null;
 
+    /// <summary>True when executing in dual-rail 4-state (<c>0/1/X</c>) X-propagation mode.</summary>
+    public bool IsFourState => fourStateKernel is not null;
+
     /// <summary>When true, failing hardware <c>Assert</c> checks throw <see cref="RtlAssertionException"/>.</summary>
     public bool CheckAssertions { get; set; } = true;
 
-    public AsyncRtlSimulator(RtlDesign design, bool compiled = false)
+    public AsyncRtlSimulator(
+        RtlDesign design,
+        bool compiled = false,
+        bool fourState = false,
+        bool initResetLessAsX = true)
     {
         this.design = design ?? throw new ArgumentNullException(nameof(design));
 
@@ -133,7 +147,33 @@ public sealed class AsyncRtlSimulator
 
         BuildCombinationalSchedule();
 
-        if (compiled)
+        if (fourState)
+        {
+            fourStateKernel = FourStateRtlKernel.TryBuild(design, topoCombSteps)
+                ?? throw new NotSupportedException("Four-state dual-rail mode requires all signals and memory words to be <= 64 bits.");
+
+            var syncRegs = new HashSet<RtlSignal>(design.AllSyncDrivers.Values.SelectMany(d => d.Keys));
+            state4 = new FourStateWord[fourStateKernel.SignalSlots.Count];
+            foreach (var (sig, slot) in fourStateKernel.SignalSlots)
+            {
+                if (initResetLessAsX && sig.ResetLess && syncRegs.Contains(sig))
+                    state4[slot] = FourStateWord.AllUnknown(sig.Width);
+                else
+                    state4[slot] = FourStateWord.Known(state.TryGetValue(sig, out var v) ? (ulong)v : (ulong)sig.InitBits, sig.Width);
+            }
+
+            mem4 = new FourStateWord[design.AllMemories.Count][];
+            for (int i = 0; i < design.AllMemories.Count; i++)
+            {
+                var m = design.AllMemories[i];
+                mem4[i] = m.Init.Select(v => FourStateWord.Known((ulong)v, m.ElementShape.Width)).ToArray();
+            }
+
+            pending4 = new Dictionary<string, FourStateWord[]>(StringComparer.Ordinal);
+            foreach (var (domName, plan) in fourStateKernel.Domains)
+                pending4[domName] = new FourStateWord[plan.Registers.Length];
+        }
+        else if (compiled)
         {
             compiledKernel = CompiledRtlKernel.TryCompile(design, topoCombSteps);
             if (compiledKernel is not null)
@@ -200,6 +240,17 @@ public sealed class AsyncRtlSimulator
         RecordVcdSnapshot(0, forceAll: true);
     }
 
+    /// <summary>Enable native bit-level toggle and formal Cover() coverage tracking.</summary>
+    public void EnableCoverage()
+    {
+        if (coverageTracker is not null) return;
+        coverageTracker = new SimulationCoverageTracker(design);
+        coverageTracker.SampleSignals(Get);
+    }
+
+    /// <summary>Return the current coverage report (null if <see cref="EnableCoverage"/> was not called).</summary>
+    public SimulationCoverageReport? GetCoverageReport() => coverageTracker?.BuildReport();
+
     /// <summary>Register an asynchronous testbench coroutine.</summary>
     public void AddTestbench(Func<SimContext, Task> testbench)
     {
@@ -210,10 +261,24 @@ public sealed class AsyncRtlSimulator
     public BigInteger Get(RtlSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
+            return state4![s4].Value;
         if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
             return stateU64![slot];
         return state.TryGetValue(signal, out var v) ? v : signal.InitBits;
     }
+
+    public FourStateWord GetFourState(RtlSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
+            return state4![s4];
+        return FourStateWord.Known((ulong)Get(signal), Math.Min(64, signal.Width));
+    }
+
+    public ulong GetUnknownMask(RtlSignal signal) => GetFourState(signal).UnknownMask;
+    public bool HasUnknown(RtlSignal signal) => GetFourState(signal).HasUnknown;
+    public string FormatFourState(RtlSignal signal) => GetFourState(signal).FormatVerilog(signal.Width);
 
     public BigInteger GetSigned(RtlSignal signal) => signal.Shape.Interpret(Get(signal));
 
@@ -225,15 +290,34 @@ public sealed class AsyncRtlSimulator
         if (drivenSignals.Contains(signal))
             throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
         var norm = signal.Shape.NormalizeBits(value);
-        if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
+        if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
+            state4![s4] = FourStateWord.Known((ulong)norm, signal.Width);
+        else if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
             stateU64![slot] = (ulong)norm;
         else
             state[signal] = norm;
         SettleCombinational(checkAssertions: false);
+        coverageTracker?.SampleSignals(Get);
         if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
     }
 
     public void Set(RtlSignal signal, bool value) => Set(signal, value ? 1 : 0);
+
+    public void SetFourState(RtlSignal signal, FourStateWord word)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateKernel is null)
+            throw new InvalidOperationException("SetFourState requires fourState: true in AsyncRtlSimulator.");
+        if (drivenSignals.Contains(signal))
+            throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
+        state4![fourStateKernel.SignalSlots[signal]] = new FourStateWord(word.Value, word.UnknownMask, signal.Width);
+        SettleCombinational(checkAssertions: false);
+        coverageTracker?.SampleSignals(Get);
+        if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
+    }
+
+    public void SetUnknown(RtlSignal signal, ulong unknownMask, ulong knownValue = 0UL) =>
+        SetFourState(signal, new FourStateWord(knownValue, unknownMask, signal.Width));
 
     public void SetReset(string domain, bool active)
     {
@@ -244,7 +328,17 @@ public sealed class AsyncRtlSimulator
 
         var prev = Get(dom.Rst);
         BigInteger next = active ? 1 : 0;
-        if (compiledKernel is not null)
+        if (fourStateKernel is not null)
+        {
+            state4![fourStateKernel.SignalSlots[dom.Rst]] = FourStateWord.Known(active ? 1UL : 0UL, 1);
+            if (dom.AsyncReset && active && fourStateKernel.Domains.TryGetValue(domain, out var plan))
+            {
+                for (int i = 0; i < plan.Registers.Length; i++)
+                    if (!plan.ResetLess[i])
+                        state4[plan.RegisterSlots[i]] = plan.ResetValues[i];
+            }
+        }
+        else if (compiledKernel is not null)
         {
             stateU64![compiledKernel.SignalSlots[dom.Rst]] = active ? 1UL : 0UL;
             if (dom.AsyncReset && active && compiledKernel.Domains.TryGetValue(domain, out var plan))
@@ -268,6 +362,7 @@ public sealed class AsyncRtlSimulator
         if (prev != next || dom.AsyncReset)
         {
             SettleCombinational(checkAssertions: false);
+            coverageTracker?.SampleSignals(Get);
             if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
         }
     }
@@ -389,7 +484,9 @@ public sealed class AsyncRtlSimulator
             bool nextLevel = !sched.CurrentLevel;
             sched.CurrentLevel = nextLevel;
             sched.NextEdgePs = nextTime + sched.HalfPeriodPs;
-            if (compiledKernel is not null)
+            if (fourStateKernel is not null)
+                state4![fourStateKernel.SignalSlots[sched.Domain.Clk]] = FourStateWord.Known(nextLevel ? 1UL : 0UL, 1);
+            else if (compiledKernel is not null)
                 stateU64![compiledKernel.SignalSlots[sched.Domain.Clk]] = nextLevel ? 1UL : 0UL;
             else
                 state[sched.Domain.Clk] = nextLevel ? 1 : 0;
@@ -420,20 +517,105 @@ public sealed class AsyncRtlSimulator
 
             var activeDomainNames = activeDomains.Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
 
-            // Check synchronous formal assertions on active domains (when not in reset).
-            if (CheckAssertions && design.AllFormalChecks.Count > 0)
+            // Check synchronous formal assertions and track formal cover hits on active domains (when not in reset).
+            if (design.AllFormalChecks.Count > 0)
             {
+                int fIdx = 0;
                 foreach (var check in design.AllFormalChecks)
                 {
-                    if (check.Kind != FormalKind.Assert || !activeDomainNames.Contains(check.Domain)) continue;
+                    int curIdx = fIdx++;
+                    if (!activeDomainNames.Contains(check.Domain)) continue;
                     var dom = design.Domains[check.Domain];
                     bool inReset = dom.Rst is not null && Get(dom.Rst) != 0;
-                    if (!inReset && EvaluateValue(check.Condition).IsZero)
-                        throw new RtlAssertionException(check.Domain, TimePs, check.Message);
+                    if (inReset) continue;
+
+                    if (check.Kind == FormalKind.Assert && CheckAssertions)
+                    {
+                        if (EvaluateValue(check.Condition).IsZero)
+                            throw new RtlAssertionException(check.Domain, TimePs, check.Message);
+                    }
+                    else if (check.Kind == FormalKind.Cover && coverageTracker is not null)
+                    {
+                        if (!EvaluateValue(check.Condition).IsZero)
+                        {
+                            string key = string.IsNullOrWhiteSpace(check.Message) ? $"cover_{curIdx}" : check.Message;
+                            coverageTracker.RecordCoverHit(key);
+                        }
+                    }
                 }
             }
 
-            if (compiledKernel is not null)
+            if (fourStateKernel is not null)
+            {
+                var s4 = state4!;
+                var m4 = mem4!;
+                var slots = fourStateKernel.SignalSlots;
+
+                foreach (var dom in activeDomains)
+                {
+                    if (!fourStateKernel.Domains.ContainsKey(dom.Name)) continue;
+                    bool inReset = dom.Rst is not null && s4[slots[dom.Rst]].Value != 0;
+                    fourStateKernel.EvaluateDomainNext(dom.Name, s4, pending4![dom.Name], inReset);
+                }
+
+                if (design.AllMemories.Count > 0)
+                {
+                    var pendingWrites = new List<(int MemIdx, int Addr, FourStateWord Data)>();
+                    var pendingReads = new List<(int MemIdx, int DataSlot, FourStateWord Addr, bool En, bool Transparent, int Width)>();
+                    for (int mi = 0; mi < design.AllMemories.Count; mi++)
+                    {
+                        var mem = design.AllMemories[mi];
+                        int w = mem.ElementShape.Width;
+                        foreach (var wp in mem.WritePorts)
+                        {
+                            if (!activeDomainNames.Contains(wp.Domain)) continue;
+                            var enW = s4[slots[wp.En]];
+                            if (enW.Value != 0 && !enW.HasUnknown)
+                            {
+                                var addrW = s4[slots[wp.Addr]];
+                                if (!addrW.HasUnknown && (int)addrW.Value >= 0 && (int)addrW.Value < mem.Depth)
+                                    pendingWrites.Add((mi, (int)addrW.Value, new FourStateWord(s4[slots[wp.Data]].Value, s4[slots[wp.Data]].UnknownMask, w)));
+                            }
+                        }
+                        foreach (var rp in mem.ReadPorts)
+                        {
+                            if (!activeDomainNames.Contains(rp.Domain)) continue;
+                            var enW = s4[slots[rp.En]];
+                            pendingReads.Add((mi, slots[rp.Data], s4[slots[rp.Addr]], enW.Value != 0 && !enW.HasUnknown, rp.Transparent, w));
+                        }
+                    }
+
+                    var nonTransp = new List<(int DataSlot, FourStateWord Val)>();
+                    foreach (var (mi, dataSlot, addrW, en, transp, w) in pendingReads)
+                    {
+                        if (!en || transp) continue;
+                        var img = m4[mi];
+                        var v = addrW.HasUnknown ? FourStateWord.AllUnknown(w)
+                              : ((int)addrW.Value >= 0 && (int)addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateWord.Known(0UL, w));
+                        nonTransp.Add((dataSlot, v));
+                    }
+                    foreach (var (mi, addr, data) in pendingWrites)
+                        m4[mi][addr] = data;
+                    foreach (var (dataSlot, val) in nonTransp)
+                        s4[dataSlot] = val;
+                    foreach (var (mi, dataSlot, addrW, en, transp, w) in pendingReads)
+                    {
+                        if (!en || !transp) continue;
+                        var img = m4[mi];
+                        s4[dataSlot] = addrW.HasUnknown ? FourStateWord.AllUnknown(w)
+                                     : ((int)addrW.Value >= 0 && (int)addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateWord.Known(0UL, w));
+                    }
+                }
+
+                foreach (var dom in activeDomains)
+                {
+                    if (!fourStateKernel.Domains.TryGetValue(dom.Name, out var plan)) continue;
+                    var pending = pending4![dom.Name];
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                        s4[plan.RegisterSlots[i]] = pending[i];
+                }
+            }
+            else if (compiledKernel is not null)
             {
                 var s64 = stateU64!;
                 var m64 = memU64!;
@@ -577,6 +759,7 @@ public sealed class AsyncRtlSimulator
             }
 
             SettleCombinational(checkAssertions: true);
+            coverageTracker?.SampleSignals(Get);
         }
 
         if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
@@ -655,7 +838,11 @@ public sealed class AsyncRtlSimulator
     {
         void RunCombPass()
         {
-            if (compiledKernel is not null)
+            if (fourStateKernel is not null)
+            {
+                fourStateKernel.SettleComb(state4!, mem4!);
+            }
+            else if (compiledKernel is not null)
             {
                 compiledKernel.SettleComb(stateU64!, memU64!);
             }
@@ -686,7 +873,22 @@ public sealed class AsyncRtlSimulator
         {
             if (!dom.AsyncReset || dom.Rst is null) continue;
             if (Get(dom.Rst).IsZero) continue;
-            if (compiledKernel is not null)
+            if (fourStateKernel is not null)
+            {
+                if (fourStateKernel.Domains.TryGetValue(domName, out var plan))
+                {
+                    var s4 = state4!;
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                    {
+                        if (!plan.ResetLess[i] && s4[plan.RegisterSlots[i]] != plan.ResetValues[i])
+                        {
+                            s4[plan.RegisterSlots[i]] = plan.ResetValues[i];
+                            asyncResetChanged = true;
+                        }
+                    }
+                }
+            }
+            else if (compiledKernel is not null)
             {
                 if (compiledKernel.Domains.TryGetValue(domName, out var plan))
                 {
@@ -851,15 +1053,26 @@ public sealed class AsyncRtlSimulator
         StringBuilder? changes = null;
         foreach (var (sig, id) in vcdIds)
         {
-            var cur = Get(sig);
-            if (!forceAll && vcdLastValues.TryGetValue(sig, out var prev) && prev == cur)
+            string encoded;
+            if (fourStateKernel is not null)
+            {
+                var w = GetFourState(sig);
+                encoded = sig.Width == 1 ? w.FormatBinary(1) : w.FormatBinary(sig.Width);
+            }
+            else
+            {
+                var cur = Get(sig);
+                encoded = sig.Width == 1 ? (cur.IsZero ? "0" : "1") : ToBinaryString(cur, sig.Width);
+            }
+
+            if (!forceAll && vcdLastStrings.TryGetValue(sig, out var prev) && prev == encoded)
                 continue;
-            vcdLastValues[sig] = cur;
+            vcdLastStrings[sig] = encoded;
             changes ??= new StringBuilder();
             if (sig.Width == 1)
-                changes.Append(cur.IsZero ? '0' : '1').AppendLine(id);
+                changes.Append(encoded).AppendLine(id);
             else
-                changes.Append('b').Append(ToBinaryString(cur, sig.Width)).Append(' ').AppendLine(id);
+                changes.Append('b').Append(encoded).Append(' ').AppendLine(id);
         }
 
         if (changes is not null)

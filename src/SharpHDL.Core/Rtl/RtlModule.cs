@@ -106,26 +106,59 @@ public sealed class DomainAssigner
     }
 
     /// <summary>Assign <paramref name="source"/> to <paramref name="target"/> in this domain (last assignment wins).</summary>
-    public void Assign(RtlSignal target, Value source)
+    public void Assign(
+        RtlSignal target,
+        Value source,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(source);
+        if (!string.IsNullOrEmpty(callerFile) && callerLine > 0)
+            target.DriverOrigin = new SourceOrigin(callerFile, callerLine);
         module.EmitStatement(new AssignStatement(DomainName, target, source));
     }
 
     /// <summary>Alias for <see cref="Assign"/> emphasizing combinational drive.</summary>
-    public void Drive(RtlSignal target, Value source) => Assign(target, source);
+    public void Drive(
+        RtlSignal target,
+        Value source,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        Assign(target, source, callerFile, callerLine);
 
     /// <summary>Alias for <see cref="Assign"/> emphasizing synchronous next-state update.</summary>
-    public void Next(RtlSignal target, Value source) => Assign(target, source);
+    public void Next(
+        RtlSignal target,
+        Value source,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        Assign(target, source, callerFile, callerLine);
 
-    public void Assert(Value condition, string? message = null) =>
-        module.EmitStatement(new FormalStatement(FormalKind.Assert, DomainName, condition, message));
+    public void Assert(
+        Value condition,
+        string? message = null,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
+    {
+        var msg = message;
+        if (string.IsNullOrWhiteSpace(msg) && !string.IsNullOrEmpty(callerFile) && callerLine > 0)
+            msg = $"{Path.GetFileName(callerFile)}:{callerLine}";
+        module.EmitStatement(new FormalStatement(FormalKind.Assert, DomainName, condition, msg));
+    }
 
-    public void Assume(Value condition, string? message = null) =>
+    public void Assume(
+        Value condition,
+        string? message = null,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
         module.EmitStatement(new FormalStatement(FormalKind.Assume, DomainName, condition, message));
 
-    public void Cover(Value condition, string? message = null) =>
+    public void Cover(
+        Value condition,
+        string? message = null,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
         module.EmitStatement(new FormalStatement(FormalKind.Cover, DomainName, condition, message));
 }
 
@@ -359,6 +392,14 @@ public sealed class RtlModule
         }
         return assigner;
     }
+
+    /// <summary>
+    /// Returns a compile-time domain-checked <see cref="DomainScope{TDomain}"/> whose <c>Next</c>/<c>Drive</c>
+    /// calls only accept <see cref="DomainSignal{TDomain}"/> and <see cref="DomainValue{TDomain}"/> in <typeparamref name="TDomain"/>.
+    /// </summary>
+    public DomainScope<TDomain> TypedDomain<TDomain>(string? domainName = null)
+        where TDomain : struct, IClockDomainTag =>
+        new(this, domainName ?? TDomain.DefaultName);
 
     public void AddDomain(ClockDomain domain)
     {

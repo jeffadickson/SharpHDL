@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="DafnyRuntime" Version="4.11.0" />
     <ProjectReference Include="../../../src/SharpHDL.Core/SharpHDL.Core.csproj" />
+    <ProjectReference Include="../../../src/SharpHDL.HLS/SharpHDL.HLS.csproj" />
     <ProjectReference Include="../../../src/SharpHDL.Simulation/SharpHDL.Simulation.csproj" />
     <Compile Include="$(DafnyGeneratedDir)/StdlibOracles.cs" />
   </ItemGroup>

@@ -1,13 +1,16 @@
+using System.Linq.Expressions;
 using System.Numerics;
 using Dafny;
+using PipelineRetiming;
 using RoundRobinArbiterSpec;
 using StreamSkidBufferSpec;
 using WishboneInterconnectSpec;
 using SharpHDL.Core.Rtl;
+using SharpHDL.HLS;
 using SharpHDL.Simulation;
 
-// Cross-check SharpHDL's actual RTL (RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder) step-by-step
-// against compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
+// Cross-check SharpHDL's actual RTL (RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder, CilToRtlBridge)
+// step-by-step against compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
 
 VerifyArbiter(compiled: false);
 VerifyArbiter(compiled: true);
@@ -15,8 +18,10 @@ VerifySkidBuffer(compiled: false);
 VerifySkidBuffer(compiled: true);
 VerifyWishboneDecoder(compiled: false);
 VerifyWishboneDecoder(compiled: true);
+VerifyPipelineRetiming(compiled: false, minLatency: 0);
+VerifyPipelineRetiming(compiled: true, minLatency: 4);
 
-Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter, StreamSkidBuffer, and WishboneDecoder oracles match SharpHDL RTL bit-for-bit across exhaustive and randomized traces (interpreted + 64-bit JIT).");
+Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder, and PipelineRetiming oracles match SharpHDL RTL bit-for-bit across exhaustive and randomized traces (interpreted + 64-bit JIT).");
 
 static void VerifyArbiter(bool compiled)
 {
@@ -184,3 +189,68 @@ static void VerifyWishboneDecoder(bool compiled)
         }
     }
 }
+
+static void VerifyPipelineRetiming(bool compiled, int minLatency)
+{
+    Expression<Func<uint, uint, uint, uint>> macExpr = (a, b, c) => (a * b) + c;
+    var pair = CilToRtlBridge.CompileExpression(
+        macExpr,
+        new Dictionary<string, int> { ["a"] = 8, ["b"] = 8, ["c"] = 16 },
+        resultWidth: 16,
+        minLatency: minLatency);
+
+    var w = pair.Witness ?? throw new Exception("Expected RetimingWitness on CilAcceleratorPair.");
+    var fromSeq = Sequence<BigInteger>.FromArray(w.StageEdges.Select(e => (BigInteger)e.FromStage).ToArray());
+    var toSeq = Sequence<BigInteger>.FromArray(w.StageEdges.Select(e => (BigInteger)e.ToStage).ToArray());
+    bool dafnyValid = PipelineRetiming.__default.VerifyRetimingSchedule(w.OperatorDepth, w.TotalLatency, fromSeq, toSeq);
+    if (!dafnyValid || !w.IsValid)
+        throw new Exception($"Dafny VerifyRetimingSchedule rejected witness (depth={w.OperatorDepth}, latency={w.TotalLatency}).");
+
+    // Also verify negative case: invalid backward stage edge is rejected identically by Dafny & .NET validator.
+    var badFrom = Sequence<BigInteger>.FromArray([(BigInteger)2]);
+    var badTo = Sequence<BigInteger>.FromArray([(BigInteger)1]);
+    bool dafnyBad = PipelineRetiming.__default.VerifyRetimingSchedule(2, 2, badFrom, badTo);
+    bool dotnetBad = RetimingScheduleValidator.Validate(2, 2, [new StageEdge(2, 1, "bad")]);
+    if (dafnyBad || dotnetBad)
+        throw new Exception("Backward stage edge must be rejected by both Dafny and .NET RetimingScheduleValidator.");
+
+    // Cycle-accurate cross-check against Dafny EvalMacSample across 128 randomized input vectors.
+    var design = RtlDesign.Elaborate(pair.PipelinedImplementation, name: $"MacPipeL{pair.LatencyCycles}");
+    var sim = new AsyncRtlSimulator(design, compiled: compiled);
+    sim.AddClock("sync", periodPs: 10_000);
+
+    var aPort = pair.PipelinedImplementation.Ports.Signal("a");
+    var bPort = pair.PipelinedImplementation.Ports.Signal("b");
+    var cPort = pair.PipelinedImplementation.Ports.Signal("c");
+    var yPort = pair.PipelinedImplementation.Ports.Signal("y");
+
+    var rng = new Random(0xC11_CAFE + minLatency);
+    var history = new List<(int A, int B, int C)>();
+
+    sim.AddTestbench(async ctx =>
+    {
+        for (int t = 0; t < 128; t++)
+        {
+            int a = rng.Next(0, 256);
+            int b = rng.Next(0, 256);
+            int c = rng.Next(0, 65536);
+            ctx.Set(aPort, a);
+            ctx.Set(bPort, b);
+            ctx.Set(cPort, c);
+            history.Add((a, b, c));
+            await ctx.Tick("sync");
+
+            if (t >= pair.LatencyCycles - 1)
+            {
+                var (pa, pb, pc) = history[t - (pair.LatencyCycles - 1)];
+                BigInteger expected = PipelineRetiming.__default.EvalMacSample(pa, pb, pc, 65536);
+                BigInteger got = ctx.Get(yPort);
+                if (got != expected)
+                    throw new Exception($"PipelineRetiming mismatch at t={t} (L={pair.LatencyCycles}, compiled={compiled}): expected {expected}, got {got}.");
+            }
+        }
+    });
+
+    sim.Run();
+}
+

@@ -290,7 +290,22 @@ public sealed class RtlSignal : Value
     /// <summary>If true, synchronous flip-flops for this signal omit reset logic (Amaranth <c>reset_less=True</c>).</summary>
     public bool ResetLess { get; }
 
-    public RtlSignal(Shape shape, string? name = null, BigInteger? init = null, bool resetLess = false)
+    /// <summary>C# source file and line where this signal was declared.</summary>
+    public SourceOrigin? Origin { get; }
+
+    /// <summary>C# source file and line where this signal was last driven (set during module construction).</summary>
+    public SourceOrigin? DriverOrigin { get; internal set; }
+
+    /// <summary>Best available source origin (driver location if known, otherwise declaration location).</summary>
+    public SourceOrigin? BestOrigin => DriverOrigin ?? Origin;
+
+    public RtlSignal(
+        Shape shape,
+        string? name = null,
+        BigInteger? init = null,
+        bool resetLess = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
     {
         Id = Interlocked.Increment(ref nextId);
         Shape = shape;
@@ -304,19 +319,45 @@ public sealed class RtlSignal : Value
                 $"Initial value {initVal} does not fit in {shape} ({shape.MinValue}..{shape.MaxValue}).");
         InitBits = shape.NormalizeBits(initVal);
         ResetLess = resetLess;
+        Origin = !string.IsNullOrEmpty(callerFile) && callerLine > 0
+            ? new SourceOrigin(callerFile, callerLine)
+            : null;
     }
 
-    public static RtlSignal Bit(string? name = null, bool init = false, bool resetLess = false) =>
-        new(Shape.Bit, name, init ? 1 : 0, resetLess);
+    public static RtlSignal Bit(
+        string? name = null,
+        bool init = false,
+        bool resetLess = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        new(Shape.Bit, name, init ? 1 : 0, resetLess, callerFile, callerLine);
 
-    public static RtlSignal Unsigned(int width, string? name = null, BigInteger? init = null, bool resetLess = false) =>
-        new(Shape.Unsigned(width), name, init, resetLess);
+    public static RtlSignal Unsigned(
+        int width,
+        string? name = null,
+        BigInteger? init = null,
+        bool resetLess = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        new(Shape.Unsigned(width), name, init, resetLess, callerFile, callerLine);
 
-    public static RtlSignal SignedOf(int width, string? name = null, BigInteger? init = null, bool resetLess = false) =>
-        new(Shape.SignedOf(width), name, init, resetLess);
+    public static RtlSignal SignedOf(
+        int width,
+        string? name = null,
+        BigInteger? init = null,
+        bool resetLess = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        new(Shape.SignedOf(width), name, init, resetLess, callerFile, callerLine);
 
-    public static RtlSignal Range(BigInteger count, string? name = null, BigInteger? init = null, bool resetLess = false) =>
-        new(Shape.Range(count), name, init, resetLess);
+    public static RtlSignal Range(
+        BigInteger count,
+        string? name = null,
+        BigInteger? init = null,
+        bool resetLess = false,
+        [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+        new(Shape.Range(count), name, init, resetLess, callerFile, callerLine);
 
     public override string ToString() => $"{Name}:{Shape}";
 }

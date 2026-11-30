@@ -30,25 +30,30 @@ public sealed record VeloFormalRequest(
     string? WDataSignal = null,
     string? RDataSignal = null,
     string? FsmSignal = null,
-    bool CheckOverflow = false);
+    bool CheckOverflow = false,
+    string? VcdDirectory = null,
+    string? VcdPath = null,
+    IReadOnlyList<string>? XTargetSignals = null,
+    IReadOnlyList<string>? XSourceSignals = null);
 
 /// <summary>
 /// Shared railway command wrapping <c>veloformal</c> (<c>contract</c>, <c>prove</c>, <c>bmc</c>,
-/// <c>cdc</c>, <c>autocheck</c>, <c>cover</c>, <c>regcheck</c>, <c>equiv</c>) for both CLI and MCP adapters.
+/// <c>cdc</c>, <c>autocheck</c>, <c>cover</c>, <c>covercheck</c>, <c>xcheck</c>, <c>regcheck</c>, <c>equiv</c>)
+/// for both CLI and MCP adapters.
 /// </summary>
 public static class VeloFormalRunner
 {
     private static readonly Regex ValidId = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
     private static readonly HashSet<string> AllowedModes = new(StringComparer.Ordinal)
     {
-        "contract", "prove", "bmc", "cdc", "autocheck", "cover", "regcheck", "equiv"
+        "contract", "prove", "bmc", "cdc", "autocheck", "cover", "covercheck", "xcheck", "regcheck", "equiv"
     };
 
     /// <summary>Stable discovery metadata for CLI and MCP adapters.</summary>
     public static readonly ToolCommandDescriptor Descriptor = new(
         Id: "sharphdl.formal.veloformal",
         McpName: "sharphdl_formal_veloformal",
-        Description: "Run VeloFormal formal verification (contract, prove, bmc, cdc, autocheck, cover, regcheck, equiv) on SharpHDL RTL.");
+        Description: "Run VeloFormal formal verification (contract, prove, bmc, cdc, autocheck, cover, covercheck, xcheck, regcheck, equiv) on SharpHDL RTL.");
 
     /// <summary>Shared typed registration consumed by CLI and MCP hosts.</summary>
     public static readonly RegisteredCommand<VeloFormalRequest, CampaignResult> Command =
@@ -186,6 +191,46 @@ public static class VeloFormalRunner
             {
                 if (request.CheckOverflow) args.Add("--check-overflow");
                 if (!string.IsNullOrWhiteSpace(request.FsmSignal)) { args.Add("--fsm"); args.Add(request.FsmSignal); }
+            }
+            if (request.Mode == "xcheck")
+            {
+                if (request.SkipCycles is int xsc)
+                {
+                    args.Add("--skip-cycles");
+                    args.Add(xsc.ToString(CultureInfo.InvariantCulture));
+                }
+                if (request.XTargetSignals is not null)
+                {
+                    foreach (var t in request.XTargetSignals)
+                    {
+                        if (!ValidId.IsMatch(t))
+                            return campaign.Result(CampaignStatus.InvalidInput, $"Invalid XTargetSignal identifier: '{t}'.");
+                        args.Add("--target");
+                        args.Add(t);
+                    }
+                }
+                if (request.XSourceSignals is not null)
+                {
+                    foreach (var s in request.XSourceSignals)
+                    {
+                        if (!ValidId.IsMatch(s))
+                            return campaign.Result(CampaignStatus.InvalidInput, $"Invalid XSourceSignal identifier: '{s}'.");
+                        args.Add("--x-source");
+                        args.Add(s);
+                    }
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(request.VcdDirectory))
+            {
+                string fullVcdDir = Path.GetFullPath(request.VcdDirectory);
+                Directory.CreateDirectory(fullVcdDir);
+                args.Add("--vcd-dir");
+                args.Add(fullVcdDir);
+            }
+            if (!string.IsNullOrWhiteSpace(request.VcdPath))
+            {
+                args.Add("--vcd");
+                args.Add(Path.GetFullPath(request.VcdPath));
             }
 
             string stageDir = Path.Combine(request.EvidenceDirectory, $"veloformal-{request.Mode}");

@@ -67,7 +67,7 @@ public static class MultiDomainVerilogEmitter
         sb.AppendLine(string.Join(",\n", portDecls));
         sb.AppendLine(");");
 
-        // Internal declarations.
+        // Internal declarations (preserving C# file:line provenance as standard IEEE 1800 attributes).
         foreach (var sig in frag.Signals)
         {
             if (portSignals.Contains(sig) || domainPortSignals.Contains(sig)) continue;
@@ -75,7 +75,10 @@ public static class MultiDomainVerilogEmitter
             string signed = sig.Signed ? " signed" : "";
             string range = RangeStr(sig.Width);
             string init = regSignals.Contains(sig) ? $" = {VerilogConst(sig.InitBits, sig.Width)}" : "";
-            sb.AppendLine($"  {kind}{signed}{range} {SigName(sig)}{init};");
+            string srcAttr = sig.BestOrigin is SourceOrigin origin
+                ? $"(* src = \"{origin.ToSrcAttribute().Replace("\"", "", StringComparison.Ordinal)}\" *) "
+                : "";
+            sb.AppendLine($"  {srcAttr}{kind}{signed}{range} {SigName(sig)}{init};");
         }
 
         // Output regs get initial blocks for power-up consistency.
