@@ -21,7 +21,8 @@ McpServerTool[] tools =
     CreateTool(EquivalenceCommand.Command, result => result.Status != CampaignStatus.Success),
     CreateTool(Ice40BitstreamRunner.Command, result => result.Campaign.Status != CampaignStatus.Success),
     CreateTool(GowinBitstreamRunner.Command, result => result.Campaign.Status != CampaignStatus.Success),
-    CreateTool(VeloFormalRunner.Command, result => result.Status != CampaignStatus.Success)
+    CreateTool(VeloFormalRunner.Command, result => result.Status != CampaignStatus.Success),
+    CreateTool(VerilatorRunner.Command, result => result.Campaign.Status != CampaignStatus.Success)
 ];
 builder.Services.AddMcpServer().WithStdioServerTransport().WithTools(tools);
 await builder.Build().RunAsync();

@@ -1,18 +1,22 @@
 using System.Numerics;
+using Dafny;
 using RoundRobinArbiterSpec;
 using StreamSkidBufferSpec;
+using WishboneInterconnectSpec;
 using SharpHDL.Core.Rtl;
 using SharpHDL.Simulation;
 
-// Cross-check SharpHDL's actual RTL (RoundRobinArbiter and StreamSkidBuffer) step-by-step
-// against the compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
+// Cross-check SharpHDL's actual RTL (RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder) step-by-step
+// against compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
 
 VerifyArbiter(compiled: false);
 VerifyArbiter(compiled: true);
 VerifySkidBuffer(compiled: false);
 VerifySkidBuffer(compiled: true);
+VerifyWishboneDecoder(compiled: false);
+VerifyWishboneDecoder(compiled: true);
 
-Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter and StreamSkidBuffer oracles match SharpHDL RTL bit-for-bit across exhaustive and randomized traces (interpreted + 64-bit JIT).");
+Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter, StreamSkidBuffer, and WishboneDecoder oracles match SharpHDL RTL bit-for-bit across exhaustive and randomized traces (interpreted + 64-bit JIT).");
 
 static void VerifyArbiter(bool compiled)
 {
@@ -128,4 +132,55 @@ static void VerifySkidBuffer(bool compiled)
     });
 
     sim.Run();
+}
+
+static void VerifyWishboneDecoder(bool compiled)
+{
+    var windows = new WishboneAddressWindow[]
+    {
+        new("sram",  0x0000_0000u, 0xFFFF_FC00u),
+        new("csr",   0x1000_0000u, 0xFFFF_FF00u),
+        new("timer", 0x2000_0000u, 0xFFFF_FF00u)
+    };
+    var dec = new WishboneDecoder(windows);
+    var design = RtlDesign.Elaborate(dec, name: "WbDecOracle");
+    var sim = new AsyncRtlSimulator(design, compiled: compiled);
+
+    var dafnyWindows = Sequence<_IWindow>.FromArray(
+        windows.Select(w => Window.create_Window(w.BaseAddress, w.Mask)).ToArray());
+
+    uint[] testAddrs =
+    [
+        0x0000_0000u, 0x0000_01FCu, 0x0000_03FCu, 0x0000_0400u,
+        0x1000_0000u, 0x1000_0014u, 0x1000_00FCu, 0x1000_0100u,
+        0x2000_0000u, 0x2000_00FFu, 0x3000_0000u, 0xFFFF_FFFCu
+    ];
+
+    foreach (bool cyc in new[] { false, true })
+    foreach (bool stb in new[] { false, true })
+    foreach (uint adr in testAddrs)
+    {
+        sim.Set(dec.Master.Signal("cyc"), cyc);
+        sim.Set(dec.Master.Signal("stb"), stb);
+        sim.Set(dec.Master.Signal("adr"), adr);
+        sim.Set(dec.Slave(0).Signal("ack"), true);
+        sim.Set(dec.Slave(1).Signal("ack"), true);
+        sim.Set(dec.Slave(2).Signal("ack"), false); // Slave 2 deliberately stalls
+
+        bool active = cyc && stb;
+        BigInteger expHit = WishboneInterconnectSpec.__default.FindMatchingSlave(dafnyWindows, active, adr, 0);
+        var acks = Sequence<bool>.FromArray([true, true, false]);
+        bool expAck = WishboneInterconnectSpec.__default.RouteAck(dafnyWindows, active, adr, acks);
+
+        BigInteger expectedSel = expHit >= 0 ? (BigInteger.One << (int)expHit) : BigInteger.Zero;
+        BigInteger gotSel = sim.Get(dec.SlaveSelectMask);
+        bool gotAck = sim.Get(dec.Master.Signal("ack")) != 0;
+
+        if (gotSel != expectedSel || gotAck != expAck)
+        {
+            throw new Exception(
+                $"WishboneDecoder mismatch (compiled={compiled}, cyc={cyc}, stb={stb}, adr=0x{adr:X8}): " +
+                $"expected (sel=0x{expectedSel:X}, ack={expAck}), got (sel=0x{gotSel:X}, ack={gotAck}).");
+        }
+    }
 }

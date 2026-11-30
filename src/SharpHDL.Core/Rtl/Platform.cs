@@ -224,6 +224,15 @@ public sealed class TangNano20KPlatform : BoardPlatform
         RegisterPin("uart_tx", 0, "69", PinDirection.Output, "LVCMOS33");
         RegisterPin("uart_rx", 0, "70", PinDirection.Input, "LVCMOS33");
 
+        // Onboard WS2812 RGB LED
+        RegisterPin("rgb_led", 0, "79", PinDirection.Output, "LVCMOS33");
+
+        // Onboard TF/SPI header pins
+        RegisterPin("spi_clk", 0, "83", PinDirection.Output, "LVCMOS33");
+        RegisterPin("spi_mosi", 0, "82", PinDirection.Output, "LVCMOS33");
+        RegisterPin("spi_miso", 0, "84", PinDirection.Input, "LVCMOS33");
+        RegisterPin("spi_cs_n", 0, "81", PinDirection.Output, "LVCMOS33");
+
         // General-purpose header pins
         string[] gpio = ["25", "26", "27", "28"];
         for (int i = 0; i < gpio.Length; i++)

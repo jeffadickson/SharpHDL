@@ -20,18 +20,17 @@ string rtlil  = RtlilEmitter.Emit(pkg.Design);                     // -> yosys s
 var sim       = new AsyncRtlSimulator(pkg.Design, compiled: true); // Multi-clock async/await + 64-bit DAG JIT (up to 10× speedup)
 ```
 
-### Verified Highlights (Local Execution, 2026-11-28)
+### Verified Highlights (Local Execution, 2026-11-30)
 
-- **Proof-Carrying Standard Library (Dafny 4.11.0):** `AsyncFifo.dfy`, `RoundRobinArbiter.dfy`, and `StreamSkidBuffer.dfy` — **89 verified, 0 errors**, with compiled C# Dafny oracles exhaustively cross-checked bit-for-bit against SharpHDL RTL (`check-async-fifo.sh` + `check-stdlib.sh`).
+- **SharpRV32 (RV32I Soft-Core SoC) on Tang 20K:** Synthesizable RV32I CPU + Wishbone decoder + SRAM + CSR bank + UART TX/RX booting real RISC-V firmware (`sum(1..10) = 55`, `"OK\n"` over UART) in interpreter, 64-bit JIT, and **Verilator 5.055 C++**, packing real `.fs` bitstreams for **Tang Nano 20K** (`62.40 MHz`, `3,235 LUTs`, `300 DFFs`, `4,618,824 B`) and **Tang Primer 20K** (`78.92 MHz`, `3,235 LUTs`, `300 DFFs`, `4,618,824 B`).
+- **Proof-Carrying Standard Library (Dafny 4.11.0):** `AsyncFifo.dfy`, `RoundRobinArbiter.dfy`, `StreamSkidBuffer.dfy`, `WishboneInterconnect.dfy`, `ElasticPipeline.dfy`, and `UartFraming.dfy` — **112 verified, 0 errors**, with compiled C# Dafny oracles exhaustively cross-checked bit-for-bit against SharpHDL RTL (`check-async-fifo.sh` + `check-stdlib.sh`).
 - **Full VeloFormal 0.1.0 Formal Suite:**
-  - `contract`: unbounded PDR / k-induction proofs + cover witnesses on `RoundRobinArbiter`, `SyncFifo`, `StreamSkidBuffer`, and multi-clock `AsyncFifo` Gray-code transitions, plus `--report` interactive HTML/SVG sign-off dashboards (`16,238 B`).
-  - `regcheck`: **16 / 16 PASS** on `CsrRegisterBank` (`RW`, `RO`, `W1C`, `W1S`, `WO`, reset values, bitmasks, non-aliasing).
-  - `equiv`: **`EQUIVALENT (proved via k-induction k=2)`** on combinational vs. 2-stage pipelined MAC (`--latency-gold 2`).
-  - `autocheck`: **PASS** on `UartTx`.
-- **Real Gowin Tang 20K Bitstreams (`yosys synth_gowin` → `nextpnr-himbaechel` → `gowin_pack`):** `Tang20KProofSoc` on **Tang Nano 20K** (`GW2AR-LV18QN88C8/I7`, **`244.56 MHz`** vs 27 MHz target, `206 LUTs`, `88 DFFs`, `4,618,824 B` `.fs`) and **Tang Primer 20K** (`GW2A-LV18PG256C8/I7`, **`243.01 MHz`**, `206 LUTs`, `88 DFFs`, `4,618,824 B` `.fs`).
-- **Real Lattice iCE40 Bitstreams (`yosys` → `nextpnr-ice40` → `icepack`):** Go Board (`hx1k-vq100`, `162.42 MHz`, `87 LUTs`, `32,220 B` `.bin`) and iCEBreaker (`up5k-sg48`, `105.80 MHz`, `20 LUTs`, `104,090 B` `.bin`).
-- **Multi-Clock 64-bit DAG JIT (`AsyncRtlSimulator(design, compiled: true)`):** bit-exact parity with interpreter and **6.6×–10.3× speedup** on 20,000-cycle benchmarks.
-- **MCP + Railway Tooling (`tools/SharpHDL.Mcp`):** 6 typed stdio MCP tools (`sharphdl_tool_run`, `sharphdl_documentation_build`, `sharphdl_equivalence_qualify`, `sharphdl_rtl_ice40_build`, `sharphdl_rtl_gowin_build`, `sharphdl_formal_veloformal`).
+  - `contract`: unbounded PDR / k-induction proofs on `SharpRv32Core` (`x0 == 0`), `RoundRobinArbiter`, `SyncFifo`, `StreamSkidBuffer`, and multi-clock `AsyncFifo` Gray-code transitions, plus `--report` interactive HTML/SVG sign-off dashboards (`16,238 B`).
+  - `regcheck`: **16 / 16 PASS** on `Tang20KCsr` and `Rv32SocCsr` (`RW`, `RO`, `W1C`, `W1S`, `WO`, reset values, bitmasks, non-aliasing).
+  - `equiv`: **`EQUIVALENT (proved via k-induction k=3)`** on C#-compiled `CilToRtlBridge` 3-stage pipeline vs. golden reference (`--latency-gold 3`).
+  - `autocheck`: **PASS** on `UartTx`, `UartRx`, and `SpiMaster`.
+- **Roslyn Generators & IDE Diagnostics (`SharpHDL.Generators`):** `[RtlStruct]`, `[RtlSignature]`, and `[RtlCsrBank]` codegen with compile-time diagnostics `SHDL001`–`SHDL004`.
+- **Real Tang 20K & iCE40 Bitstreams + Unified CLI & MCP (`tools/SharpHDL.Cli`, `tools/SharpHDL.Mcp`):** 7 typed stdio MCP tools (`sharphdl_tool_run`, `sharphdl_documentation_build`, `sharphdl_equivalence_qualify`, `sharphdl_rtl_ice40_build`, `sharphdl_rtl_gowin_build`, `sharphdl_formal_veloformal`, `sharphdl_sim_verilator`) plus `sharphdl build-tang20k` / `flash`.
 
 ---
 

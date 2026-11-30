@@ -45,3 +45,38 @@ public sealed class RtlPortAttribute : Attribute
         Width = width;
     }
 }
+
+/// <summary>
+/// Marks a <c>partial</c> class for Roslyn source generation of a strongly typed <see cref="CsrRegisterBank"/>
+/// wrapper with compile-time validated addresses, unique names, and typed register accessors.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+public sealed class RtlCsrBankAttribute : Attribute
+{
+    public int AddressWidth { get; set; } = 8;
+}
+
+/// <summary>Declares one 32-bit CSR register on an <see cref="RtlCsrBankAttribute"/>-annotated partial class.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+public sealed class RtlCsrFieldAttribute : Attribute
+{
+    public string Name { get; }
+    public uint Address { get; }
+    public uint ResetValue { get; }
+    public CsrAccess Access { get; }
+    public uint Mask { get; }
+
+    public RtlCsrFieldAttribute(
+        string name,
+        uint address,
+        uint resetValue,
+        CsrAccess access,
+        uint mask = 0xFFFF_FFFFu)
+    {
+        Name = name;
+        Address = address;
+        ResetValue = resetValue;
+        Access = access;
+        Mask = mask;
+    }
+}
