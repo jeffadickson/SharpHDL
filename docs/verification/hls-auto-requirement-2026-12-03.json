@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-03",
+  "baseline": "53d0d36e484bbd198aca8911d8c032561699e778",
+  "scope": "Requirements-only: SCHED-AUTO-001 / product SCHED-012. Future, no HLS implementation or closure.",
+  "files": [
+    {
+      "path": "docs/SCHEDULED_VALIDATION.sdoc",
+      "sha256": "C8A77D838924465C2FACD6EED4E45810E04A55F207C657A7571A0EB4F43C0857"
+    },
+    {
+      "path": "docs/PRODUCT_REQUIREMENTS.md",
+      "sha256": "5766CAE85C2CD153AD30B3911A6EB82201EE84242918F53FDCDAB70F510BE0A9"
+    },
+    {
+      "path": "docs/NEXT_HLS_MILESTONE.md",
+      "sha256": "08BA032C3CA80CD9248CE9F866B00501B85022781C4D4B95732F42AC6FBD1AB5"
+    },
+    {
+      "path": "docs/requirements-trace.json",
+      "sha256": "50F7CD3608C5842E5E79BA53554DDA8BB44D07DF9D1D2220351EA55A0B05577B"
+    }
+  ],
+  "tools": {
+    "dotnet": "10.0.404",
+    "coverlet": "10.1.0",
+    "strictdoc": "0.30.4"
+  },
+  "checks": {
+    "diffCheck": "git diff --check: exit 0",
+    "documentationTests": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "command": "dotnet test tests/SharpHDL.DocumentationTests -c Release --collect:\"XPlat Code Coverage\" --results-directory <evidence> -m:1 -nr:false -p:UseSharedCompilation=false"
+    },
+    "strictdocExport": {
+      "documents": 13,
+      "exit": 0,
+      "requirements": 68,
+      "command": "build/docs-venv/Scripts/python.exe -c \"from strictdoc.cli.main import main; main()\" export <git ls-files *.sdoc, resolved paths> --formats json --no-parallelization --output-dir <evidence>/strictdoc"
+    },
+    "trace": {
+      "implementationTestsEvidenceEmpty": true,
+      "newStatus": "future",
+      "newUidUnique": true,
+      "ledgerUidsResolved": 52
+    },
+    "coverage": {
+      "linesCovered": 663,
+      "linesValid": 2599,
+      "scope": "Whole collected documentation-test assembly dependency scope; no executable source changed. Not HLS coverage.",
+      "branchesCovered": 213,
+      "branchPercent": 16.77,
+      "linePercent": 25.5,
+      "branchesValid": 1270
+    }
+  },
+  "rawEvidence": "C:\\Users\\jeffd\\Documents\\Codex\\2026-10-26\\sharphdl-development-continuation-prompt-you-are\\hls-requirement-check-20261203-113510",
+  "limitations": [
+    "Initial --no-restore test attempt failed NETSDK1004; restore-enabled rerun passed.",
+    "StrictDoc was absent in existing docs environment; installed pinned 0.30.4 there.",
+    "No compiler implementation changed; no new HLS, mutation, fuzz, FPGA or physical-board campaign run. Existing documentation tests include negative and randomized fixtures.",
+    "Review checked source/milestone links, future status, preserved requirements and separation of estimates/routed/board evidence.",
+    "CI unchanged and disabled; no remote push performed."
+  ]
+}

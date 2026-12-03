@@ -2,6 +2,72 @@
 TITLE: Scheduled machine compiler boundary requirements
 
 [REQUIREMENT]
+UID: SCHED-AUTO-001
+TITLE: Unified memory-aware automatic HLS scheduling
+STATEMENT: >>>
+Priority: P1. Status: future; not implemented or verified as a unified capability.
+Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
+SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
+
+For a documented, bounded synthesizable CIL/Core IR subset, the HLS compiler
+shall automatically derive and lower one schedule for control flow, loop
+iterations, synchronous memory accesses and shared arithmetic. Users shall not
+need to enumerate execution states or memory-order dependencies for admitted
+kernels. Existing explicit-schedule APIs shall remain available and compatible.
+
+The scheduler shall derive data/control dependencies, loop-carried recurrences
+and read-after-write, write-after-read and write-after-write memory hazards,
+including explicitly shared RAM identities and bank/port conflicts. Unknown
+aliasing or dependence shall serialize safely or produce a source-aware rejection;
+it shall not be assumed absent. Reads, writes and fault ordering shall preserve
+the admitted language and memory contracts.
+
+Operator and memory profiles shall declare result latency, initiation interval,
+capacity and stall behavior separately. Scheduling shall respect synchronous-read
+latency, iterative-unit occupancy and pipelined-unit availability, insert matching
+registers and bind shared operators without resource oversubscription. Estimates
+in abstract costs shall remain distinct from characterized nanosecond delays;
+requested clocks shall remain distinct from achieved post-route frequencies.
+
+Loop pipelining shall overlap iterations only when dependencies and resources
+permit it. Reports shall state requested and scheduled II, latency or explicitly
+unknown/input-dependent bounds, limiting dependencies/resources, register and
+memory allocation, profile provenance and source/IL mappings. An unmet objective
+shall produce an explicit diagnostic, never a fabricated achieved result. The
+same input, profile and options shall produce a deterministic schedule.
+
+Generated control shall retain accepted transaction order, payload and sideband
+alignment under backpressure, avoid duplicated or lost side effects, suppress
+reset-edge writes and retain previously committed RAM contents. Reset/fault
+policies shall define in-flight cancellation and completion. Unsupported cases
+shall fail before publishing successful RTL, without host-execution fallback.
+Scheduling semantics shall be shared through Core lowering; RTL emitters shall
+not independently invent schedules. The admitted clock-domain scope shall be
+explicit; multi-clock RTL support alone shall not imply automatic CDC scheduling.
+
+Acceptance shall exercise the normal public compilation entry point on at least
+a RAM-backed FIR and a non-FIR indexed read/update loop, without hand-authored
+state schedules. Include independent-bank parallelism, same-bank serialization,
+shared/iterative arithmetic, a recurrence forcing II greater than one, and an
+unknown-dependence rejection or conservative schedule. Compare independent .NET
+algorithm results, Core execution and generated RTL in Icarus and Verilator under
+directed and seeded randomized stalls, bounds/faults and reset at each control
+phase. Check accepted transactions, final RAM state, resource occupancy and actual
+unstalled II/latency; retain source hashes, tool/profile versions, seeds, commands
+and counterexamples. Report relevant line/branch coverage, mutation, malformed-
+input, property and fuzz outcomes and limitations separately. Measure synthesis
+resources and routed timing for at least one declared FPGA target, separating
+tool estimates, routed results and physical-board evidence.
+
+Implementation and verification links remain empty in requirements-trace.json
+until this integrated capability has concrete evidence. Existing explicit-state
+allocators, scalar expression pipelines and bounded equivalence proofs do not
+close this requirement. A possible bounded Dafny trial is schedule legality
+(dependencies precede use and reservations never exceed capacity); it would not
+prove the complete compiler or target timing.
+<<<
+
+[REQUIREMENT]
 UID: CIL-DIAG-001
 TITLE: Structured source-aware CIL rejection
 STATEMENT: >>>

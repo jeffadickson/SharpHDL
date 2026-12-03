@@ -1,7 +1,7 @@
 # SharpHDL product requirements
 
 Status: Baseline proposal for version 0.15 and later. Owner: SharpHDL maintainers.
-Last revised: 2026-11-30.
+Last revised: 2026-12-03.
 
 ## 1. Vision and principles
 
@@ -50,6 +50,8 @@ Each requirement has a persistent identifier, priority (P0 critical, P1 high, P2
 - **SCHED-009 P2:** Add design-space exploration across pipeline stages, DSP usage, registers, BRAM and throughput; report Pareto candidates based on verified synthesis outputs.
 - **SCHED-010 P0:** Lower finite resource schedules through an algorithm-neutral Core IR state-machine representation with guarded register transfers, explicit synchronous RAM latency, state transitions, ready/valid stalls and per-state resource arbitration. Acceptance requires independent Core simulation and generated-RTL replay for 2-, 4-, 8- and 16-tap FIR schedules.
 - **SCHED-011 P1:** Prove that schedule-to-Core lowering is algorithm-neutral beyond FIR by implementing at least one independently specified non-FIR memory/control kernel (for example a packet-table update), with a deterministic software oracle, real Core IR execution, generated Verilog replay under seeded stalls/reset and explicit resource-capacity/latency assertions. Require evidence of no duplicate/lost transactions and preserve the boundary between an explicit schedule and *automatic* CIL scheduling. Track under existing issue #6; no new issue required.
+
+- **SCHED-012 P1 (Future):** Provide unified automatic memory-aware HLS scheduling for a documented bounded CIL/Core IR subset, deriving control/data/loop and alias-aware memory dependencies, binding finite shared and multicycle resources, and preserving ready/valid, reset and fault semantics. Report requested versus scheduled II/latency and requested versus achieved timing. Accept through the normal compiler entry point using RAM-backed FIR and non-FIR read/update kernels, independent .NET/Core/RTL checks, measured resource/throughput evidence and a declared routed FPGA target. The authoritative detailed contract is [SCHED-AUTO-001](SCHEDULED_VALIDATION.sdoc). This integrates SCHED-003 through SCHED-006; existing explicit schedules and scalar expression pipelines do not close it.
 
 ## 6. Memories, buses, targets
 

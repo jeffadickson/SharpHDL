@@ -1,6 +1,14 @@
 {
   "entries": [
     {
+      "uid": "SCHED-AUTO-001",
+      "status": "future",
+      "implementation": [],
+      "tests": [],
+      "evidence": [],
+      "limitations": "Product SCHED-012; detailed acceptance in docs/SCHEDULED_VALIDATION.sdoc and planning context in docs/NEXT_HLS_MILESTONE.md. Unified automatic memory-aware scheduling is not implemented or verified. Existing explicit-state scheduling, scalar pipelines and bounded proofs are foundations only. No requirement closure or new compiler/FPGA evidence is claimed."
+    },
+    {
       "evidence": [
         "docs/WORK_PACKAGES_2026-10-27.md"
       ],
