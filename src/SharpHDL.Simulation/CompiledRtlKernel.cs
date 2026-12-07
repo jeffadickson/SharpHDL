@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using SharpHDL.Core.Rtl;
 
 namespace SharpHDL.Simulation;
@@ -9,11 +10,15 @@ namespace SharpHDL.Simulation;
 /// Multi-domain .NET Expression-tree DAG JIT compiler for <see cref="RtlDesign"/>.
 /// Compiles the combinational network and every clock domain's next-state register cones
 /// into unboxed 64-bit <c>ulong</c> delegates with shared DAG locals and zero per-edge allocations.
+/// Uses branchless inline helper calls and delegate chunking to compile arbitrarily complex datapaths
+/// (e.g. IEEE-754 FPU pipelines) without basic-block blowup.
 /// Supports designs whose signals and intermediate expressions fit within 64 bits; wider designs
 /// fall back cleanly to the arbitrary-precision <see cref="BigInteger"/> evaluator.
 /// </summary>
 internal sealed class CompiledRtlKernel
 {
+    private const int ChunkLocalThreshold = 256;
+
     public sealed class DomainPlan
     {
         public required RtlSignal[] Registers { get; init; }
@@ -30,6 +35,20 @@ internal sealed class CompiledRtlKernel
 
     private static readonly MethodInfo PopCountOddMethod =
         typeof(CompiledRtlKernel).GetMethod(nameof(PopCountOddU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo SelectU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(SelectU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo ShlU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(ShlU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo ShrU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(ShrU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo ShrSignedU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(ShrSignedU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo AnyU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(AnyU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo AllU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(AllU64), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo BoolToU64Method =
+        typeof(CompiledRtlKernel).GetMethod(nameof(BoolToU64Helper), BindingFlags.Static | BindingFlags.NonPublic)!;
 
     private CompiledRtlKernel(
         Dictionary<RtlSignal, int> signalSlots,
@@ -48,15 +67,17 @@ internal sealed class CompiledRtlKernel
         IReadOnlyList<object> topoCombSteps)
     {
         // Preflight: confirm every signal, memory word, and expression intermediate fits in <= 64 bits.
+        // Memoize visited Value DAG nodes so shared Mux/expression trees are scanned in O(V) time.
+        var visited = new HashSet<Value>(ReferenceEqualityComparer.Instance);
         foreach (var sig in design.AllSignals)
             if (sig.Width > 64) return null;
         foreach (var mem in design.AllMemories)
             if (mem.ElementShape.Width > 64) return null;
         foreach (var expr in design.AllCombDrivers.Values)
-            if (!Fits64(expr)) return null;
+            if (!Fits64(expr, visited)) return null;
         foreach (var dict in design.AllSyncDrivers.Values)
             foreach (var expr in dict.Values)
-                if (!Fits64(expr)) return null;
+                if (!Fits64(expr, visited)) return null;
 
         var signalSlots = new Dictionary<RtlSignal, int>(design.AllSignals.Count);
         int slot = 0;
@@ -95,20 +116,21 @@ internal sealed class CompiledRtlKernel
         return new CompiledRtlKernel(signalSlots, memSlots, settleComb, domainPlans);
     }
 
-    private static bool Fits64(Value v)
+    private static bool Fits64(Value v, HashSet<Value> visited)
     {
         if (v.Width > 64) return false;
+        if (!visited.Add(v)) return true;
         return v switch
         {
             Const or RtlSignal => true,
-            SliceValue sl => Fits64(sl.Source),
-            CastValue c => Fits64(c.Source),
-            ResizeValue r => Fits64(r.Source),
-            ConcatValue cat => cat.Parts.All(Fits64),
-            ReplicateValue rep => Fits64(rep.Source),
-            UnaryValue u => Fits64(u.Operand),
-            BinaryValue b => Fits64(b.Left) && Fits64(b.Right),
-            MuxValue m => Fits64(m.Condition) && Fits64(m.WhenTrue) && Fits64(m.WhenFalse),
+            SliceValue sl => Fits64(sl.Source, visited),
+            CastValue c => Fits64(c.Source, visited),
+            ResizeValue r => Fits64(r.Source, visited),
+            ConcatValue cat => cat.Parts.All(p => Fits64(p, visited)),
+            ReplicateValue rep => Fits64(rep.Source, visited),
+            UnaryValue u => Fits64(u.Operand, visited),
+            BinaryValue b => Fits64(b.Left, visited) && Fits64(b.Right, visited),
+            MuxValue m => Fits64(m.Condition, visited) && Fits64(m.WhenTrue, visited) && Fits64(m.WhenFalse, visited),
             _ => false
         };
     }
@@ -124,6 +146,17 @@ internal sealed class CompiledRtlKernel
         var locals = new List<ParameterExpression>();
         var stmts = new List<Expression>();
         var cache = new Dictionary<Value, ParameterExpression>();
+        var chunks = new List<Action<ulong[], ulong[][]>>();
+
+        void FlushChunk()
+        {
+            if (stmts.Count == 0) return;
+            var body = Expression.Block(locals, stmts);
+            chunks.Add(Expression.Lambda<Action<ulong[], ulong[][]>>(body, stateParam, memsParam).Compile());
+            locals.Clear();
+            stmts.Clear();
+            cache.Clear();
+        }
 
         foreach (var step in topoCombSteps)
         {
@@ -152,11 +185,20 @@ internal sealed class CompiledRtlKernel
                     Expression.ArrayAccess(stateParam, Expression.Constant(signalSlots[rp.Data])),
                     readExpr));
             }
+
+            if (locals.Count >= ChunkLocalThreshold)
+                FlushChunk();
         }
 
-        if (stmts.Count == 0) return static (_, _) => { };
-        var body = Expression.Block(locals, stmts);
-        return Expression.Lambda<Action<ulong[], ulong[][]>>(body, stateParam, memsParam).Compile();
+        FlushChunk();
+        if (chunks.Count == 0) return static (_, _) => { };
+        if (chunks.Count == 1) return chunks[0];
+        var arr = chunks.ToArray();
+        return (state, mems) =>
+        {
+            for (int i = 0; i < arr.Length; i++)
+                arr[i](state, mems);
+        };
     }
 
     private static Action<ulong[], ulong[]> CompileDomainNext(
@@ -168,8 +210,19 @@ internal sealed class CompiledRtlKernel
         var pendingParam = Expression.Parameter(typeof(ulong[]), "pending");
         var locals = new List<ParameterExpression>();
         var stmts = new List<Expression>();
-        // Shared DAG cache across ALL register cones in the same clock domain (all sample the same pre-edge state!).
+        // Shared DAG cache across ALL register cones within the current compiled chunk.
         var cache = new Dictionary<Value, ParameterExpression>();
+        var chunks = new List<Action<ulong[], ulong[]>>();
+
+        void FlushChunk()
+        {
+            if (stmts.Count == 0) return;
+            var body = Expression.Block(locals, stmts);
+            chunks.Add(Expression.Lambda<Action<ulong[], ulong[]>>(body, stateParam, pendingParam).Compile());
+            locals.Clear();
+            stmts.Clear();
+            cache.Clear();
+        }
 
         for (int i = 0; i < regs.Length; i++)
         {
@@ -178,11 +231,20 @@ internal sealed class CompiledRtlKernel
             stmts.Add(Expression.Assign(
                 Expression.ArrayAccess(pendingParam, Expression.Constant(i)),
                 rhs));
+
+            if (locals.Count >= ChunkLocalThreshold)
+                FlushChunk();
         }
 
-        if (stmts.Count == 0) return static (_, _) => { };
-        var body = Expression.Block(locals, stmts);
-        return Expression.Lambda<Action<ulong[], ulong[]>>(body, stateParam, pendingParam).Compile();
+        FlushChunk();
+        if (chunks.Count == 0) return static (_, _) => { };
+        if (chunks.Count == 1) return chunks[0];
+        var arr = chunks.ToArray();
+        return (state, pending) =>
+        {
+            for (int i = 0; i < arr.Length; i++)
+                arr[i](state, pending);
+        };
     }
 
     private static Expression EmitMasked(
@@ -283,14 +345,8 @@ internal sealed class CompiledRtlKernel
                     UnaryOp.Negate => MaskExpr(
                         Expression.Convert(Expression.Negate(SignExtendToI64(op, u.Operand.Width)), typeof(ulong)),
                         u.Width),
-                    UnaryOp.Bool or UnaryOp.Any => Expression.Condition(
-                        Expression.NotEqual(op, Expression.Constant(0UL)),
-                        Expression.Constant(1UL),
-                        Expression.Constant(0UL)),
-                    UnaryOp.All => Expression.Condition(
-                        Expression.Equal(op, Expression.Constant(MaskOf(u.Operand.Width))),
-                        Expression.Constant(1UL),
-                        Expression.Constant(0UL)),
+                    UnaryOp.Bool or UnaryOp.Any => Expression.Call(AnyU64Method, op),
+                    UnaryOp.All => Expression.Call(AllU64Method, op, Expression.Constant(MaskOf(u.Operand.Width))),
                     UnaryOp.XorReduce => Expression.Call(PopCountOddMethod, op),
                     _ => throw new NotSupportedException($"Unsupported unary op {u.Op}")
                 };
@@ -343,8 +399,10 @@ internal sealed class CompiledRtlKernel
 
             case MuxValue m:
             {
-                var cond = Expression.NotEqual(E(m.Condition), Expression.Constant(0UL));
-                raw = MaskExpr(Expression.Condition(cond, E(m.WhenTrue), E(m.WhenFalse)), m.Width);
+                var cond = E(m.Condition);
+                var wt = E(m.WhenTrue);
+                var wf = E(m.WhenFalse);
+                raw = MaskExpr(Expression.Call(SelectU64Method, cond, wt, wf), m.Width);
                 break;
             }
 
@@ -359,28 +417,13 @@ internal sealed class CompiledRtlKernel
         return local;
     }
 
-    private static Expression EmitShiftLeft(Expression lhs, Expression rhs, int resultWidth)
-    {
-        var sh = Expression.Convert(rhs, typeof(int));
-        var inRange = Expression.LessThan(rhs, Expression.Constant(64UL));
-        return MaskExpr(Expression.Condition(inRange, Expression.LeftShift(lhs, sh), Expression.Constant(0UL)), resultWidth);
-    }
+    private static Expression EmitShiftLeft(Expression lhs, Expression rhs, int resultWidth) =>
+        Expression.Call(ShlU64Method, lhs, rhs, Expression.Constant(MaskOf(resultWidth)));
 
-    private static Expression EmitShiftRight(Expression lhs, Expression rhs, int srcWidth, bool signed, int resultWidth)
-    {
-        var sh = Expression.Convert(rhs, typeof(int));
-        if (!signed)
-        {
-            var inRange = Expression.LessThan(rhs, Expression.Constant((ulong)srcWidth));
-            return MaskExpr(Expression.Condition(inRange, Expression.RightShift(lhs, sh), Expression.Constant(0UL)), resultWidth);
-        }
-        var s64 = SignExtendToI64(lhs, srcWidth);
-        var clamped = Expression.Condition(
-            Expression.LessThan(rhs, Expression.Constant((ulong)srcWidth)),
-            sh,
-            Expression.Constant(srcWidth - 1));
-        return MaskExpr(Expression.Convert(Expression.RightShift(s64, clamped), typeof(ulong)), resultWidth);
-    }
+    private static Expression EmitShiftRight(Expression lhs, Expression rhs, int srcWidth, bool signed, int resultWidth) =>
+        signed
+            ? Expression.Call(ShrSignedU64Method, lhs, rhs, Expression.Constant(srcWidth), Expression.Constant(MaskOf(resultWidth)))
+            : Expression.Call(ShrU64Method, lhs, rhs, Expression.Constant(srcWidth), Expression.Constant(MaskOf(resultWidth)));
 
     private static Expression SignExtendToI64(Expression u64Bits, int width)
     {
@@ -391,12 +434,44 @@ internal sealed class CompiledRtlKernel
     }
 
     private static Expression BoolToU64(Expression boolExpr) =>
-        Expression.Condition(boolExpr, Expression.Constant(1UL), Expression.Constant(0UL));
+        Expression.Call(BoolToU64Method, boolExpr);
 
     private static Expression MaskExpr(Expression expr, int width) =>
         width >= 64 ? expr : Expression.And(expr, Expression.Constant(MaskOf(width)));
 
     private static ulong MaskOf(int width) => width >= 64 ? ulong.MaxValue : (1UL << width) - 1UL;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong PopCountOddU64(ulong v) => (ulong)(BitOperations.PopCount(v) & 1);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong SelectU64(ulong cond, ulong whenTrue, ulong whenFalse) => cond != 0UL ? whenTrue : whenFalse;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong ShlU64(ulong lhs, ulong rhs, ulong mask) => rhs < 64UL ? ((lhs << (int)rhs) & mask) : 0UL;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong ShrU64(ulong lhs, ulong rhs, int srcWidth, ulong mask) => rhs < (ulong)srcWidth ? ((lhs >> (int)rhs) & mask) : 0UL;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong ShrSignedU64(ulong lhs, ulong rhs, int srcWidth, ulong mask)
+    {
+        long s64 = (long)lhs;
+        if (srcWidth < 64)
+        {
+            int shift = 64 - srcWidth;
+            s64 = (s64 << shift) >> shift;
+        }
+        int sh = rhs < (ulong)srcWidth ? (int)rhs : srcWidth - 1;
+        return ((ulong)(s64 >> sh)) & mask;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong AnyU64(ulong v) => v != 0UL ? 1UL : 0UL;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong AllU64(ulong v, ulong mask) => v == mask ? 1UL : 0UL;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong BoolToU64Helper(bool b) => b ? 1UL : 0UL;
 }

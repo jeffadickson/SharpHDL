@@ -627,24 +627,102 @@ public sealed class RtlDesign
             }
         }
 
-        private static Value RewriteDomainRefs(Value value, IReadOnlyDictionary<string, string> domainMap) => value switch
+        private static Value RewriteDomainRefs(
+            Value value,
+            IReadOnlyDictionary<string, string> domainMap,
+            Dictionary<Value, Value>? memo = null)
         {
-            ClockSignalValue c => new ClockSignalValue(MapDomain(c.Domain, domainMap)),
-            ResetSignalValue r => new ResetSignalValue(MapDomain(r.Domain, domainMap)),
-            SliceValue s => new SliceValue(RewriteDomainRefs(s.Source, domainMap), s.Start, s.Stop),
-            CastValue c => new CastValue(RewriteDomainRefs(c.Source, domainMap), c.Shape),
-            ResizeValue r => new ResizeValue(RewriteDomainRefs(r.Source, domainMap), r.Shape),
-            ConcatValue cat => new ConcatValue(cat.Parts.Select(p => RewriteDomainRefs(p, domainMap)).ToArray()),
-            ReplicateValue rep => new ReplicateValue(RewriteDomainRefs(rep.Source, domainMap), rep.Count),
-            UnaryValue u => new UnaryValue(u.Op, RewriteDomainRefs(u.Operand, domainMap), u.Shape),
-            BinaryValue b => new BinaryValue(b.Op, RewriteDomainRefs(b.Left, domainMap), RewriteDomainRefs(b.Right, domainMap), b.Shape),
-            MuxValue m => new MuxValue(
-                RewriteDomainRefs(m.Condition, domainMap),
-                RewriteDomainRefs(m.WhenTrue, domainMap),
-                RewriteDomainRefs(m.WhenFalse, domainMap),
-                m.Shape),
-            _ => value
-        };
+            if (domainMap.Count == 0)
+                return value;
+
+            memo ??= new Dictionary<Value, Value>(ReferenceEqualityComparer.Instance);
+            if (memo.TryGetValue(value, out var cached))
+                return cached;
+
+            Value result;
+            switch (value)
+            {
+                case ClockSignalValue c:
+                {
+                    var mapped = MapDomain(c.Domain, domainMap);
+                    result = mapped == c.Domain ? value : new ClockSignalValue(mapped);
+                    break;
+                }
+                case ResetSignalValue r:
+                {
+                    var mapped = MapDomain(r.Domain, domainMap);
+                    result = mapped == r.Domain ? value : new ResetSignalValue(mapped);
+                    break;
+                }
+                case SliceValue s:
+                {
+                    var ns = RewriteDomainRefs(s.Source, domainMap, memo);
+                    result = ReferenceEquals(ns, s.Source) ? value : new SliceValue(ns, s.Start, s.Stop);
+                    break;
+                }
+                case CastValue c:
+                {
+                    var ns = RewriteDomainRefs(c.Source, domainMap, memo);
+                    result = ReferenceEquals(ns, c.Source) ? value : new CastValue(ns, c.Shape);
+                    break;
+                }
+                case ResizeValue r:
+                {
+                    var ns = RewriteDomainRefs(r.Source, domainMap, memo);
+                    result = ReferenceEquals(ns, r.Source) ? value : new ResizeValue(ns, r.Shape);
+                    break;
+                }
+                case ConcatValue cat:
+                {
+                    bool changed = false;
+                    var arr = new Value[cat.Parts.Count];
+                    for (int i = 0; i < arr.Length; i++)
+                    {
+                        arr[i] = RewriteDomainRefs(cat.Parts[i], domainMap, memo);
+                        if (!ReferenceEquals(arr[i], cat.Parts[i])) changed = true;
+                    }
+                    result = !changed ? value : new ConcatValue(arr);
+                    break;
+                }
+                case ReplicateValue rep:
+                {
+                    var ns = RewriteDomainRefs(rep.Source, domainMap, memo);
+                    result = ReferenceEquals(ns, rep.Source) ? value : new ReplicateValue(ns, rep.Count);
+                    break;
+                }
+                case UnaryValue u:
+                {
+                    var no = RewriteDomainRefs(u.Operand, domainMap, memo);
+                    result = ReferenceEquals(no, u.Operand) ? value : new UnaryValue(u.Op, no, u.Shape);
+                    break;
+                }
+                case BinaryValue b:
+                {
+                    var nl = RewriteDomainRefs(b.Left, domainMap, memo);
+                    var nr = RewriteDomainRefs(b.Right, domainMap, memo);
+                    result = ReferenceEquals(nl, b.Left) && ReferenceEquals(nr, b.Right)
+                        ? value
+                        : new BinaryValue(b.Op, nl, nr, b.Shape);
+                    break;
+                }
+                case MuxValue m:
+                {
+                    var nc = RewriteDomainRefs(m.Condition, domainMap, memo);
+                    var nt = RewriteDomainRefs(m.WhenTrue, domainMap, memo);
+                    var nf = RewriteDomainRefs(m.WhenFalse, domainMap, memo);
+                    result = ReferenceEquals(nc, m.Condition) && ReferenceEquals(nt, m.WhenTrue) && ReferenceEquals(nf, m.WhenFalse)
+                        ? value
+                        : new MuxValue(nc, nt, nf, m.Shape);
+                    break;
+                }
+                default:
+                    result = value;
+                    break;
+            }
+
+            memo[value] = result;
+            return result;
+        }
 
         private static void CollectAndResolveDomains(RawFragment frag, Dictionary<string, ClockDomain> inherited)
         {
@@ -657,8 +735,10 @@ public sealed class RtlDesign
             }
 
             // Collect any ClockSignalValue/ResetSignalValue domain references in expressions.
+            var scanned = new HashSet<Value>(ReferenceEqualityComparer.Instance);
             void ScanValueForDomains(Value v)
             {
+                if (!scanned.Add(v)) return;
                 switch (v)
                 {
                     case ClockSignalValue c: frag.ReferencedDomains.Add(c.Domain); break;
@@ -711,21 +791,91 @@ public sealed class RtlDesign
 
         private static void ResolveDomainSignals(RawFragment frag)
         {
-            Value Resolve(Value v) => v switch
+            var memo = new Dictionary<Value, Value>(ReferenceEqualityComparer.Instance);
+            Value Resolve(Value v)
             {
-                ClockSignalValue c => frag.ResolvedDomains[c.Domain].Clk,
-                ResetSignalValue r => frag.ResolvedDomains[r.Domain].Rst
-                    ?? throw new InvalidOperationException($"Clock domain '{r.Domain}' is reset-less and has no ResetSignal."),
-                SliceValue s => new SliceValue(Resolve(s.Source), s.Start, s.Stop),
-                CastValue c => new CastValue(Resolve(c.Source), c.Shape),
-                ResizeValue r => new ResizeValue(Resolve(r.Source), r.Shape),
-                ConcatValue cat => new ConcatValue(cat.Parts.Select(Resolve).ToArray()),
-                ReplicateValue rep => new ReplicateValue(Resolve(rep.Source), rep.Count),
-                UnaryValue u => new UnaryValue(u.Op, Resolve(u.Operand), u.Shape),
-                BinaryValue b => new BinaryValue(b.Op, Resolve(b.Left), Resolve(b.Right), b.Shape),
-                MuxValue m => new MuxValue(Resolve(m.Condition), Resolve(m.WhenTrue), Resolve(m.WhenFalse), m.Shape),
-                _ => v
-            };
+                if (memo.TryGetValue(v, out var cached))
+                    return cached;
+
+                Value result;
+                switch (v)
+                {
+                    case ClockSignalValue c:
+                        result = frag.ResolvedDomains[c.Domain].Clk;
+                        break;
+                    case ResetSignalValue r:
+                        result = frag.ResolvedDomains[r.Domain].Rst
+                            ?? throw new InvalidOperationException($"Clock domain '{r.Domain}' is reset-less and has no ResetSignal.");
+                        break;
+                    case SliceValue s:
+                    {
+                        var ns = Resolve(s.Source);
+                        result = ReferenceEquals(ns, s.Source) ? v : new SliceValue(ns, s.Start, s.Stop);
+                        break;
+                    }
+                    case CastValue c:
+                    {
+                        var ns = Resolve(c.Source);
+                        result = ReferenceEquals(ns, c.Source) ? v : new CastValue(ns, c.Shape);
+                        break;
+                    }
+                    case ResizeValue r:
+                    {
+                        var ns = Resolve(r.Source);
+                        result = ReferenceEquals(ns, r.Source) ? v : new ResizeValue(ns, r.Shape);
+                        break;
+                    }
+                    case ConcatValue cat:
+                    {
+                        bool changed = false;
+                        var arr = new Value[cat.Parts.Count];
+                        for (int i = 0; i < arr.Length; i++)
+                        {
+                            arr[i] = Resolve(cat.Parts[i]);
+                            if (!ReferenceEquals(arr[i], cat.Parts[i])) changed = true;
+                        }
+                        result = !changed ? v : new ConcatValue(arr);
+                        break;
+                    }
+                    case ReplicateValue rep:
+                    {
+                        var ns = Resolve(rep.Source);
+                        result = ReferenceEquals(ns, rep.Source) ? v : new ReplicateValue(ns, rep.Count);
+                        break;
+                    }
+                    case UnaryValue u:
+                    {
+                        var no = Resolve(u.Operand);
+                        result = ReferenceEquals(no, u.Operand) ? v : new UnaryValue(u.Op, no, u.Shape);
+                        break;
+                    }
+                    case BinaryValue b:
+                    {
+                        var nl = Resolve(b.Left);
+                        var nr = Resolve(b.Right);
+                        result = ReferenceEquals(nl, b.Left) && ReferenceEquals(nr, b.Right)
+                            ? v
+                            : new BinaryValue(b.Op, nl, nr, b.Shape);
+                        break;
+                    }
+                    case MuxValue m:
+                    {
+                        var nc = Resolve(m.Condition);
+                        var nt = Resolve(m.WhenTrue);
+                        var nf = Resolve(m.WhenFalse);
+                        result = ReferenceEquals(nc, m.Condition) && ReferenceEquals(nt, m.WhenTrue) && ReferenceEquals(nf, m.WhenFalse)
+                            ? v
+                            : new MuxValue(nc, nt, nf, m.Shape);
+                        break;
+                    }
+                    default:
+                        result = v;
+                        break;
+                }
+
+                memo[v] = result;
+                return result;
+            }
 
             foreach (var key in frag.CombDrivers.Keys.ToArray())
                 frag.CombDrivers[key] = Resolve(frag.CombDrivers[key]);
@@ -768,8 +918,10 @@ public sealed class RtlDesign
                 registerSignal(target);
             }
 
+            var readVisited = new HashSet<Value>(ReferenceEqualityComparer.Instance);
             void ScanReads(Value v)
             {
+                if (!readVisited.Add(v)) return;
                 switch (v)
                 {
                     case RtlSignal s:
@@ -854,26 +1006,27 @@ public sealed class RtlDesign
         {
             var combDeps = new Dictionary<RtlSignal, HashSet<RtlSignal>>();
 
-            void CollectSignals(Value v, HashSet<RtlSignal> set)
+            void CollectSignals(Value v, HashSet<RtlSignal> set, HashSet<Value> visited)
             {
+                if (!visited.Add(v)) return;
                 switch (v)
                 {
                     case RtlSignal s: set.Add(s); break;
-                    case SliceValue sl: CollectSignals(sl.Source, set); break;
-                    case CastValue c: CollectSignals(c.Source, set); break;
-                    case ResizeValue r: CollectSignals(r.Source, set); break;
-                    case ConcatValue cat: foreach (var p in cat.Parts) CollectSignals(p, set); break;
-                    case ReplicateValue rep: CollectSignals(rep.Source, set); break;
-                    case UnaryValue u: CollectSignals(u.Operand, set); break;
-                    case BinaryValue b: CollectSignals(b.Left, set); CollectSignals(b.Right, set); break;
-                    case MuxValue m: CollectSignals(m.Condition, set); CollectSignals(m.WhenTrue, set); CollectSignals(m.WhenFalse, set); break;
+                    case SliceValue sl: CollectSignals(sl.Source, set, visited); break;
+                    case CastValue c: CollectSignals(c.Source, set, visited); break;
+                    case ResizeValue r: CollectSignals(r.Source, set, visited); break;
+                    case ConcatValue cat: foreach (var p in cat.Parts) CollectSignals(p, set, visited); break;
+                    case ReplicateValue rep: CollectSignals(rep.Source, set, visited); break;
+                    case UnaryValue u: CollectSignals(u.Operand, set, visited); break;
+                    case BinaryValue b: CollectSignals(b.Left, set, visited); CollectSignals(b.Right, set, visited); break;
+                    case MuxValue m: CollectSignals(m.Condition, set, visited); CollectSignals(m.WhenTrue, set, visited); CollectSignals(m.WhenFalse, set, visited); break;
                 }
             }
 
             foreach (var (sig, expr) in allComb)
             {
                 var deps = new HashSet<RtlSignal>();
-                CollectSignals(expr, deps);
+                CollectSignals(expr, deps, new HashSet<Value>(ReferenceEqualityComparer.Instance));
                 combDeps[sig] = deps;
             }
 

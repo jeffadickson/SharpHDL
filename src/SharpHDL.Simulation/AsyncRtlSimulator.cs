@@ -797,19 +797,20 @@ public sealed class AsyncRtlSimulator
 
         var visited = new HashSet<RtlSignal>();
 
-        void CollectDeps(Value v, HashSet<RtlSignal> deps)
+        void CollectDeps(Value v, HashSet<RtlSignal> deps, HashSet<Value> visitedValues)
         {
+            if (!visitedValues.Add(v)) return;
             switch (v)
             {
                 case RtlSignal s: deps.Add(s); break;
-                case SliceValue sl: CollectDeps(sl.Source, deps); break;
-                case CastValue c: CollectDeps(c.Source, deps); break;
-                case ResizeValue r: CollectDeps(r.Source, deps); break;
-                case ConcatValue cat: foreach (var p in cat.Parts) CollectDeps(p, deps); break;
-                case ReplicateValue rep: CollectDeps(rep.Source, deps); break;
-                case UnaryValue u: CollectDeps(u.Operand, deps); break;
-                case BinaryValue b: CollectDeps(b.Left, deps); CollectDeps(b.Right, deps); break;
-                case MuxValue m: CollectDeps(m.Condition, deps); CollectDeps(m.WhenTrue, deps); CollectDeps(m.WhenFalse, deps); break;
+                case SliceValue sl: CollectDeps(sl.Source, deps, visitedValues); break;
+                case CastValue c: CollectDeps(c.Source, deps, visitedValues); break;
+                case ResizeValue r: CollectDeps(r.Source, deps, visitedValues); break;
+                case ConcatValue cat: foreach (var p in cat.Parts) CollectDeps(p, deps, visitedValues); break;
+                case ReplicateValue rep: CollectDeps(rep.Source, deps, visitedValues); break;
+                case UnaryValue u: CollectDeps(u.Operand, deps, visitedValues); break;
+                case BinaryValue b: CollectDeps(b.Left, deps, visitedValues); CollectDeps(b.Right, deps, visitedValues); break;
+                case MuxValue m: CollectDeps(m.Condition, deps, visitedValues); CollectDeps(m.WhenTrue, deps, visitedValues); CollectDeps(m.WhenFalse, deps, visitedValues); break;
             }
         }
 
@@ -819,7 +820,7 @@ public sealed class AsyncRtlSimulator
             if (design.AllCombDrivers.TryGetValue(sig, out var expr))
             {
                 var deps = new HashSet<RtlSignal>();
-                CollectDeps(expr, deps);
+                CollectDeps(expr, deps, new HashSet<Value>(ReferenceEqualityComparer.Instance));
                 foreach (var d in deps) Visit(d);
                 topoCombSteps.Add(sig);
             }
