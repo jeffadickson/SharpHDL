@@ -130,7 +130,11 @@ public static class MultiDomainVerilogEmitter
             {
                 BinaryOp.Add => $"({EmitExpr(b.Left)} + {EmitExpr(b.Right)})",
                 BinaryOp.Sub => $"({EmitExpr(b.Left)} - {EmitExpr(b.Right)})",
-                BinaryOp.Mul => $"({EmitExpr(b.Left)} * {EmitExpr(b.Right)})",
+                BinaryOp.Mul => b.Signed
+                    ? (b.Left.Signed == b.Right.Signed
+                        ? $"($signed({EmitExpr(b.Left)}) * $signed({EmitExpr(b.Right)}))"
+                        : $"($signed({(b.Left.Signed ? EmitExpr(b.Left) : $"{{1'b0, {EmitExpr(b.Left)}}}")}) * $signed({(b.Right.Signed ? EmitExpr(b.Right) : $"{{1'b0, {EmitExpr(b.Right)}}}")}))")
+                    : $"({EmitExpr(b.Left)} * {EmitExpr(b.Right)})",
                 BinaryOp.And => $"({EmitExpr(b.Left)} & {EmitExpr(b.Right)})",
                 BinaryOp.Or => $"({EmitExpr(b.Left)} | {EmitExpr(b.Right)})",
                 BinaryOp.Xor => $"({EmitExpr(b.Left)} ^ {EmitExpr(b.Right)})",
@@ -140,10 +144,10 @@ public static class MultiDomainVerilogEmitter
                     : $"({EmitExpr(b.Left)} >> {EmitExpr(b.Right)})",
                 BinaryOp.Eq => $"({EmitExpr(b.Left)} == {EmitExpr(b.Right)})",
                 BinaryOp.Ne => $"({EmitExpr(b.Left)} != {EmitExpr(b.Right)})",
-                BinaryOp.Lt => $"({EmitExpr(b.Left)} < {EmitExpr(b.Right)})",
-                BinaryOp.Le => $"({EmitExpr(b.Left)} <= {EmitExpr(b.Right)})",
-                BinaryOp.Gt => $"({EmitExpr(b.Left)} > {EmitExpr(b.Right)})",
-                BinaryOp.Ge => $"({EmitExpr(b.Left)} >= {EmitExpr(b.Right)})",
+                BinaryOp.Lt => b.Left.Signed ? $"($signed({EmitExpr(b.Left)}) < $signed({EmitExpr(b.Right)}))" : $"({EmitExpr(b.Left)} < {EmitExpr(b.Right)})",
+                BinaryOp.Le => b.Left.Signed ? $"($signed({EmitExpr(b.Left)}) <= $signed({EmitExpr(b.Right)}))" : $"({EmitExpr(b.Left)} <= {EmitExpr(b.Right)})",
+                BinaryOp.Gt => b.Left.Signed ? $"($signed({EmitExpr(b.Left)}) > $signed({EmitExpr(b.Right)}))" : $"({EmitExpr(b.Left)} > {EmitExpr(b.Right)})",
+                BinaryOp.Ge => b.Left.Signed ? $"($signed({EmitExpr(b.Left)}) >= $signed({EmitExpr(b.Right)}))" : $"({EmitExpr(b.Left)} >= {EmitExpr(b.Right)})",
                 _ => throw new NotSupportedException()
             },
             MuxValue m => $"({EmitExpr(m.Condition)} ? {EmitExpr(m.WhenTrue)} : {EmitExpr(m.WhenFalse)})",
@@ -312,21 +316,32 @@ public static class MultiDomainVerilogEmitter
     {
         int srcW = r.Source.Width;
         int dstW = r.Width;
-        if (srcW == dstW) return emit(r.Source);
+        string expr;
+        if (srcW == dstW)
+        {
+            expr = emit(r.Source);
+            if (r.Signed == r.Source.Signed) return expr;
+            return r.Signed ? $"$signed({expr})" : $"$unsigned({expr})";
+        }
         if (dstW < srcW)
         {
             var wire = asWire(r.Source);
-            return dstW == 1 ? $"{wire}[0]" : $"{wire}[{dstW - 1}:0]";
+            expr = dstW == 1 ? $"{wire}[0]" : $"{wire}[{dstW - 1}:0]";
+            return r.Signed ? $"$signed({expr})" : expr;
         }
 
         int pad = dstW - srcW;
         if (r.Source.Signed)
         {
             var wire = asWire(r.Source);
-            return $"{{{{{pad}{{{wire}[{srcW - 1}]}}}}, {wire}}}";
+            expr = $"{{{{{pad}{{{wire}[{srcW - 1}]}}}}, {wire}}}";
         }
-        string srcRef = r.Source is RtlSignal or Const ? emit(r.Source) : asWire(r.Source);
-        return $"{{{pad}'d0, {srcRef}}}";
+        else
+        {
+            string srcRef = r.Source is RtlSignal or Const ? emit(r.Source) : asWire(r.Source);
+            expr = $"{{{pad}'d0, {srcRef}}}";
+        }
+        return r.Signed ? $"$signed({expr})" : expr;
     }
 
     private static string RangeStr(int width) => width <= 1 ? "" : $" [{width - 1}:0]";

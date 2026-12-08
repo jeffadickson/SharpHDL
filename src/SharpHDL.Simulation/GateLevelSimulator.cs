@@ -332,4 +332,105 @@ public sealed class GateLevelSimulator
         }
         return res;
     }
+
+    /// <summary>Capture inputs, reset lines, and flip-flop state into a versioned <see cref="PortableSimulatorSnapshot"/>.</summary>
+    public PortableSimulatorSnapshot CapturePortableSnapshot()
+    {
+        var sigValues = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var port in netlist.Inputs)
+        {
+            BigInteger acc = BigInteger.Zero;
+            for (int b = 0; b < port.VarIds.Count; b++)
+            {
+                if (vars[port.VarIds[b]])
+                    acc |= BigInteger.One << b;
+            }
+            sigValues[$"in:{port.Name}"] = PortableSimulatorSnapshot.FormatDecimal(acc);
+        }
+
+        foreach (var dom in netlist.Domains)
+        {
+            if (dom.ResetInputVarId is int rstVar)
+                sigValues[$"rst:{dom.Name}"] = vars[rstVar] ? "1" : "0";
+        }
+
+        for (int i = 0; i < netlist.Dffs.Count; i++)
+        {
+            var dff = netlist.Dffs[i];
+            sigValues[$"dff:{i}:{dff.DomainName}:{dff.SignalName}[{dff.BitIndex}]"] = vars[dff.StateVarId] ? "1" : "0";
+        }
+
+        return new PortableSimulatorSnapshot(
+            PortableSimulatorSnapshot.CurrentSchemaVersion,
+            netlist.Name,
+            PortableSimulatorSnapshot.ComputeGateNetlistSha256(netlist),
+            "GateLevelAig",
+            0L,
+            sigValues,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new Dictionary<string, string[]>(StringComparer.Ordinal),
+            new Dictionary<string, string[]>(StringComparer.Ordinal),
+            new Dictionary<string, string[]>(StringComparer.Ordinal));
+    }
+
+    /// <summary>Validate and atomically restore a <see cref="PortableSimulatorSnapshot"/> into this gate-level simulator.</summary>
+    public SnapshotRestoreResult RestorePortableSnapshot(PortableSimulatorSnapshot snapshot)
+    {
+        if (snapshot is null)
+            return SnapshotRestoreResult.Fail("Snapshot cannot be null.");
+        if (snapshot.SchemaVersion != PortableSimulatorSnapshot.CurrentSchemaVersion)
+            return SnapshotRestoreResult.Fail(
+                $"Unsupported snapshot schemaVersion {snapshot.SchemaVersion}; expected {PortableSimulatorSnapshot.CurrentSchemaVersion}.");
+
+        string expectedSha = PortableSimulatorSnapshot.ComputeGateNetlistSha256(netlist);
+        if (!string.Equals(snapshot.DesignSha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+            return SnapshotRestoreResult.Fail(
+                $"Gate netlist SHA-256 mismatch: snapshot targets '{snapshot.DesignName}' ({snapshot.DesignSha256}), current simulator runs '{netlist.Name}' ({expectedSha}).");
+
+        if (snapshot.SignalUnknownMasks.Count > 0 || snapshot.SignalHighZMasks.Count > 0)
+            return SnapshotRestoreResult.Fail("GateLevelAig simulator does not accept 4-state X/Z snapshot masks.");
+
+        var parsedInputs = new List<(GateSignalPort Port, BigInteger Value)>(netlist.Inputs.Count);
+        foreach (var port in netlist.Inputs)
+        {
+            string key = $"in:{port.Name}";
+            if (!snapshot.SignalValues.TryGetValue(key, out var raw) || !PortableSimulatorSnapshot.TryParseDecimal(raw, out var val))
+                return SnapshotRestoreResult.Fail($"Snapshot is missing or has invalid gate input '{key}'.");
+            parsedInputs.Add((port, port.Shape.NormalizeBits(val)));
+        }
+
+        var parsedResets = new List<(int VarId, bool Active)>();
+        foreach (var dom in netlist.Domains)
+        {
+            if (dom.ResetInputVarId is not int rstVar) continue;
+            string key = $"rst:{dom.Name}";
+            if (!snapshot.SignalValues.TryGetValue(key, out var raw) || !PortableSimulatorSnapshot.TryParseDecimal(raw, out var val))
+                return SnapshotRestoreResult.Fail($"Snapshot is missing or has invalid gate reset '{key}'.");
+            parsedResets.Add((rstVar, !val.IsZero));
+        }
+
+        var parsedDffs = new bool[netlist.Dffs.Count];
+        for (int i = 0; i < netlist.Dffs.Count; i++)
+        {
+            var dff = netlist.Dffs[i];
+            string key = $"dff:{i}:{dff.DomainName}:{dff.SignalName}[{dff.BitIndex}]";
+            if (!snapshot.SignalValues.TryGetValue(key, out var raw) || !PortableSimulatorSnapshot.TryParseDecimal(raw, out var val))
+                return SnapshotRestoreResult.Fail($"Snapshot is missing or has invalid flip-flop '{key}'.");
+            parsedDffs[i] = !val.IsZero;
+        }
+
+        foreach (var (port, val) in parsedInputs)
+        {
+            for (int b = 0; b < port.VarIds.Count; b++)
+                vars[port.VarIds[b]] = !((val >> b) & 1).IsZero;
+        }
+        foreach (var (rstVar, active) in parsedResets)
+            vars[rstVar] = active;
+        for (int i = 0; i < netlist.Dffs.Count; i++)
+            vars[netlist.Dffs[i].StateVarId] = parsedDffs[i];
+
+        Settle(countToggles: false);
+        return SnapshotRestoreResult.Ok();
+    }
 }

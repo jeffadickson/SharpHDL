@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
-<ItemGroup><ProjectReference Include="../../src/SharpHDL/SharpHDL.csproj"/></ItemGroup>
+<ItemGroup><ProjectReference Include="../../src/SharpHDL/SharpHDL.csproj"/><ProjectReference Include="../../src/SharpHDL.RTL/SharpHDL.RTL.csproj"/></ItemGroup>
+<ItemGroup><Compile Include="../../examples/TinyRisc/TinyRisc.cs" Link="TinyRisc.cs"/></ItemGroup>
 </Project>

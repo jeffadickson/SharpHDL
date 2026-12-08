@@ -47,6 +47,20 @@ public sealed class SimContext
 
     public void Set(RtlSignal signal, bool value) => sim.Set(signal, value ? 1 : 0);
 
+    /// <summary>Read 4-state word (&lt;=64 bits) of <paramref name="signal"/>.</summary>
+    public FourStateWord GetFourState(RtlSignal signal) => sim.GetFourState(signal);
+
+    /// <summary>Read arbitrary-width 4-state word of <paramref name="signal"/>.</summary>
+    public FourStateBigWord GetFourStateBig(RtlSignal signal) => sim.GetFourStateBig(signal);
+
+    public bool HasUnknown(RtlSignal signal) => sim.HasUnknown(signal);
+    public bool HasHighZ(RtlSignal signal) => sim.HasHighZ(signal);
+
+    public void SetFourState(RtlSignal signal, FourStateWord word) => sim.SetFourState(signal, word);
+    public void SetFourStateBig(RtlSignal signal, FourStateBigWord word) => sim.SetFourStateBig(signal, word);
+    public void SetUnknown(RtlSignal signal, ulong unknownMask, ulong knownValue = 0UL) => sim.SetUnknown(signal, unknownMask, knownValue);
+    public void SetHighZ(RtlSignal signal, ulong highZMask = ulong.MaxValue) => sim.SetHighZ(signal, highZMask);
+
     /// <summary>Assert or deassert a clock domain's reset signal (immediately triggers async reset if configured).</summary>
     public void SetReset(string domain, bool active) => sim.SetReset(domain, active);
 
@@ -99,6 +113,11 @@ public sealed class AsyncRtlSimulator
     private readonly FourStateWord[][]? mem4;
     private readonly Dictionary<string, FourStateWord[]>? pending4;
 
+    private readonly ArbitraryFourStateRtlKernel? fourStateBigKernel;
+    private readonly FourStateBigWord[]? state4Big;
+    private readonly FourStateBigWord[][]? mem4Big;
+    private readonly Dictionary<string, FourStateBigWord[]>? pending4Big;
+
     private SimulationCoverageTracker? coverageTracker;
 
     private bool recordVcd;
@@ -113,8 +132,8 @@ public sealed class AsyncRtlSimulator
     /// <summary>True when executing via the compiled 64-bit .NET Expression-tree DAG JIT kernel.</summary>
     public bool IsCompiled => compiledKernel is not null;
 
-    /// <summary>True when executing in dual-rail 4-state (<c>0/1/X</c>) X-propagation mode.</summary>
-    public bool IsFourState => fourStateKernel is not null;
+    /// <summary>True when executing in 4-state (<c>0/1/X/Z</c>) propagation mode.</summary>
+    public bool IsFourState => fourStateKernel is not null || fourStateBigKernel is not null;
 
     /// <summary>When true, failing hardware <c>Assert</c> checks throw <see cref="RtlAssertionException"/>.</summary>
     public bool CheckAssertions { get; set; } = true;
@@ -123,7 +142,8 @@ public sealed class AsyncRtlSimulator
         RtlDesign design,
         bool compiled = false,
         bool fourState = false,
-        bool initResetLessAsX = true)
+        bool initResetLessAsX = true,
+        FourStateWidthPolicy widthPolicy = FourStateWidthPolicy.RejectOver64)
     {
         this.design = design ?? throw new ArgumentNullException(nameof(design));
 
@@ -149,29 +169,58 @@ public sealed class AsyncRtlSimulator
 
         if (fourState)
         {
-            fourStateKernel = FourStateRtlKernel.TryBuild(design, topoCombSteps)
-                ?? throw new NotSupportedException("Four-state dual-rail mode requires all signals and memory words to be <= 64 bits.");
-
             var syncRegs = new HashSet<RtlSignal>(design.AllSyncDrivers.Values.SelectMany(d => d.Keys));
-            state4 = new FourStateWord[fourStateKernel.SignalSlots.Count];
-            foreach (var (sig, slot) in fourStateKernel.SignalSlots)
+            fourStateKernel = FourStateRtlKernel.TryBuild(design, topoCombSteps);
+            if (fourStateKernel is not null)
             {
-                if (initResetLessAsX && sig.ResetLess && syncRegs.Contains(sig))
-                    state4[slot] = FourStateWord.AllUnknown(sig.Width);
-                else
-                    state4[slot] = FourStateWord.Known(state.TryGetValue(sig, out var v) ? (ulong)v : (ulong)sig.InitBits, sig.Width);
-            }
+                state4 = new FourStateWord[fourStateKernel.SignalSlots.Count];
+                foreach (var (sig, slot) in fourStateKernel.SignalSlots)
+                {
+                    if (initResetLessAsX && sig.ResetLess && syncRegs.Contains(sig))
+                        state4[slot] = FourStateWord.AllUnknown(sig.Width);
+                    else
+                        state4[slot] = FourStateWord.Known(state.TryGetValue(sig, out var v) ? (ulong)v : (ulong)sig.InitBits, sig.Width);
+                }
 
-            mem4 = new FourStateWord[design.AllMemories.Count][];
-            for (int i = 0; i < design.AllMemories.Count; i++)
+                mem4 = new FourStateWord[design.AllMemories.Count][];
+                for (int i = 0; i < design.AllMemories.Count; i++)
+                {
+                    var m = design.AllMemories[i];
+                    mem4[i] = m.Init.Select(v => FourStateWord.Known((ulong)v, m.ElementShape.Width)).ToArray();
+                }
+
+                pending4 = new Dictionary<string, FourStateWord[]>(StringComparer.Ordinal);
+                foreach (var (domName, plan) in fourStateKernel.Domains)
+                    pending4[domName] = new FourStateWord[plan.Registers.Length];
+            }
+            else if (widthPolicy == FourStateWidthPolicy.ArbitraryWidthFallback)
             {
-                var m = design.AllMemories[i];
-                mem4[i] = m.Init.Select(v => FourStateWord.Known((ulong)v, m.ElementShape.Width)).ToArray();
-            }
+                fourStateBigKernel = ArbitraryFourStateRtlKernel.Build(design, topoCombSteps);
+                state4Big = new FourStateBigWord[fourStateBigKernel.SignalSlots.Count];
+                foreach (var (sig, slot) in fourStateBigKernel.SignalSlots)
+                {
+                    if (initResetLessAsX && sig.ResetLess && syncRegs.Contains(sig))
+                        state4Big[slot] = FourStateBigWord.AllUnknown(sig.Width);
+                    else
+                        state4Big[slot] = FourStateBigWord.Known(state.TryGetValue(sig, out var v) ? v : sig.InitBits, sig.Width);
+                }
 
-            pending4 = new Dictionary<string, FourStateWord[]>(StringComparer.Ordinal);
-            foreach (var (domName, plan) in fourStateKernel.Domains)
-                pending4[domName] = new FourStateWord[plan.Registers.Length];
+                mem4Big = new FourStateBigWord[design.AllMemories.Count][];
+                for (int i = 0; i < design.AllMemories.Count; i++)
+                {
+                    var m = design.AllMemories[i];
+                    mem4Big[i] = m.Init.Select(v => FourStateBigWord.Known(v, m.ElementShape.Width)).ToArray();
+                }
+
+                pending4Big = new Dictionary<string, FourStateBigWord[]>(StringComparer.Ordinal);
+                foreach (var (domName, plan) in fourStateBigKernel.Domains)
+                    pending4Big[domName] = new FourStateBigWord[plan.Registers.Length];
+            }
+            else
+            {
+                throw new NotSupportedException(
+                    "Four-state fast kernel requires all signals and memory words to be <= 64 bits. Pass widthPolicy: FourStateWidthPolicy.ArbitraryWidthFallback for >64-bit designs.");
+            }
         }
         else if (compiled)
         {
@@ -261,6 +310,8 @@ public sealed class AsyncRtlSimulator
     public BigInteger Get(RtlSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateBigKernel is not null && fourStateBigKernel.SignalSlots.TryGetValue(signal, out int s4b))
+            return state4Big![s4b].Value;
         if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
             return state4![s4].Value;
         if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
@@ -273,12 +324,30 @@ public sealed class AsyncRtlSimulator
         ArgumentNullException.ThrowIfNull(signal);
         if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
             return state4![s4];
+        if (fourStateBigKernel is not null && fourStateBigKernel.SignalSlots.TryGetValue(signal, out int s4b))
+        {
+            if (signal.Width > 64)
+                throw new InvalidOperationException($"Signal '{signal.Name}' is {signal.Width} bits wide (>64). Use GetFourStateBig instead.");
+            return state4Big![s4b].ToWord64();
+        }
         return FourStateWord.Known((ulong)Get(signal), Math.Min(64, signal.Width));
     }
 
+    public FourStateBigWord GetFourStateBig(RtlSignal signal)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateBigKernel is not null && fourStateBigKernel.SignalSlots.TryGetValue(signal, out int s4b))
+            return state4Big![s4b];
+        if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
+            return FourStateBigWord.FromWord(state4![s4], signal.Width);
+        return FourStateBigWord.Known(Get(signal), signal.Width);
+    }
+
     public ulong GetUnknownMask(RtlSignal signal) => GetFourState(signal).UnknownMask;
-    public bool HasUnknown(RtlSignal signal) => GetFourState(signal).HasUnknown;
-    public string FormatFourState(RtlSignal signal) => GetFourState(signal).FormatVerilog(signal.Width);
+    public bool HasUnknown(RtlSignal signal) => GetFourStateBig(signal).HasUnknown;
+    public ulong GetHighZMask(RtlSignal signal) => GetFourState(signal).HighZMask;
+    public bool HasHighZ(RtlSignal signal) => GetFourStateBig(signal).HasHighZ;
+    public string FormatFourState(RtlSignal signal) => GetFourStateBig(signal).FormatVerilog();
 
     public BigInteger GetSigned(RtlSignal signal) => signal.Shape.Interpret(Get(signal));
 
@@ -290,7 +359,9 @@ public sealed class AsyncRtlSimulator
         if (drivenSignals.Contains(signal))
             throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
         var norm = signal.Shape.NormalizeBits(value);
-        if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
+        if (fourStateBigKernel is not null && fourStateBigKernel.SignalSlots.TryGetValue(signal, out int s4b))
+            state4Big![s4b] = FourStateBigWord.Known(norm, signal.Width);
+        else if (fourStateKernel is not null && fourStateKernel.SignalSlots.TryGetValue(signal, out int s4))
             state4![s4] = FourStateWord.Known((ulong)norm, signal.Width);
         else if (compiledKernel is not null && compiledKernel.SignalSlots.TryGetValue(signal, out int slot))
             stateU64![slot] = (ulong)norm;
@@ -306,11 +377,36 @@ public sealed class AsyncRtlSimulator
     public void SetFourState(RtlSignal signal, FourStateWord word)
     {
         ArgumentNullException.ThrowIfNull(signal);
-        if (fourStateKernel is null)
+        if (fourStateKernel is null && fourStateBigKernel is null)
             throw new InvalidOperationException("SetFourState requires fourState: true in AsyncRtlSimulator.");
         if (drivenSignals.Contains(signal))
             throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
-        state4![fourStateKernel.SignalSlots[signal]] = new FourStateWord(word.Value, word.UnknownMask, signal.Width);
+        if (fourStateBigKernel is not null)
+        {
+            if (signal.Width > 64)
+                throw new InvalidOperationException($"Signal '{signal.Name}' is {signal.Width} bits wide (>64). Use SetFourStateBig instead.");
+            state4Big![fourStateBigKernel.SignalSlots[signal]] = new FourStateBigWord(word.Value, word.UnknownMask, signal.Width, word.HighZMask);
+        }
+        else
+        {
+            state4![fourStateKernel!.SignalSlots[signal]] = new FourStateWord(word.Value, word.UnknownMask, signal.Width, word.HighZMask);
+        }
+        SettleCombinational(checkAssertions: false);
+        coverageTracker?.SampleSignals(Get);
+        if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
+    }
+
+    public void SetFourStateBig(RtlSignal signal, FourStateBigWord word)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (fourStateKernel is null && fourStateBigKernel is null)
+            throw new InvalidOperationException("SetFourStateBig requires fourState: true in AsyncRtlSimulator.");
+        if (drivenSignals.Contains(signal))
+            throw new InvalidOperationException($"Cannot externally drive signal '{signal.Name}' because it is driven by hardware.");
+        if (fourStateBigKernel is not null)
+            state4Big![fourStateBigKernel.SignalSlots[signal]] = new FourStateBigWord(word.Value, word.UnknownMask, signal.Width, word.HighZMask);
+        else
+            state4![fourStateKernel!.SignalSlots[signal]] = new FourStateWord((ulong)word.Value, (ulong)word.UnknownMask, signal.Width, (ulong)word.HighZMask);
         SettleCombinational(checkAssertions: false);
         coverageTracker?.SampleSignals(Get);
         if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
@@ -318,6 +414,283 @@ public sealed class AsyncRtlSimulator
 
     public void SetUnknown(RtlSignal signal, ulong unknownMask, ulong knownValue = 0UL) =>
         SetFourState(signal, new FourStateWord(knownValue, unknownMask, signal.Width));
+
+    public void SetHighZ(RtlSignal signal, ulong highZMask = ulong.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(signal);
+        if (signal.Width <= 64)
+            SetFourState(signal, new FourStateWord(0UL, 0UL, signal.Width, highZMask));
+        else
+            SetFourStateBig(signal, FourStateBigWord.HighZ(signal.Width));
+    }
+
+    public BigInteger ReadMemoryWord(LoweredMemory memory, int address) =>
+        ReadMemoryWordFourState(memory, address).Value;
+
+    public FourStateBigWord ReadMemoryWordFourState(LoweredMemory memory, int address)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        if ((uint)address >= (uint)memory.Depth)
+            throw new ArgumentOutOfRangeException(nameof(address), $"Address {address} is out of bounds [0, {memory.Depth}).");
+        int w = memory.ElementShape.Width;
+        if (fourStateBigKernel is not null && fourStateBigKernel.MemorySlots.TryGetValue(memory, out int m4b))
+            return mem4Big![m4b][address];
+        if (fourStateKernel is not null && fourStateKernel.MemorySlots.TryGetValue(memory, out int m4))
+            return FourStateBigWord.FromWord(mem4![m4][address], w);
+        if (compiledKernel is not null && compiledKernel.MemorySlots.TryGetValue(memory, out int m64))
+            return FourStateBigWord.Known(memU64![m64][address], w);
+        if (memoryImages.TryGetValue(memory, out var img))
+            return FourStateBigWord.Known(img[address], w);
+        throw new ArgumentException($"Memory '{memory.Name}' does not belong to this design.", nameof(memory));
+    }
+
+    public void WriteMemoryWord(LoweredMemory memory, int address, BigInteger value)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        WriteMemoryWordFourState(memory, address, FourStateBigWord.Known(memory.ElementShape.NormalizeBits(value), memory.ElementShape.Width));
+    }
+
+    public void WriteMemoryWordFourState(LoweredMemory memory, int address, FourStateBigWord word)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        if ((uint)address >= (uint)memory.Depth)
+            throw new ArgumentOutOfRangeException(nameof(address), $"Address {address} is out of bounds [0, {memory.Depth}).");
+        int w = memory.ElementShape.Width;
+        var norm = new FourStateBigWord(word.Value, word.UnknownMask, w, word.HighZMask);
+
+        if (fourStateBigKernel is not null && fourStateBigKernel.MemorySlots.TryGetValue(memory, out int m4b))
+            mem4Big![m4b][address] = norm;
+        else if (fourStateKernel is not null && fourStateKernel.MemorySlots.TryGetValue(memory, out int m4))
+            mem4![m4][address] = new FourStateWord((ulong)norm.Value, (ulong)norm.UnknownMask, w, (ulong)norm.HighZMask);
+        else if (compiledKernel is not null && compiledKernel.MemorySlots.TryGetValue(memory, out int m64))
+        {
+            if (norm.HasUnknownOrHighZ)
+                throw new InvalidOperationException("Cannot write 4-state X/Z memory word in 2-state compiled backend.");
+            memU64![m64][address] = (ulong)norm.Value;
+        }
+        else if (memoryImages.TryGetValue(memory, out var img))
+        {
+            if (norm.HasUnknownOrHighZ)
+                throw new InvalidOperationException("Cannot write 4-state X/Z memory word in 2-state interpreted backend.");
+            img[address] = norm.Value;
+        }
+        else
+            throw new ArgumentException($"Memory '{memory.Name}' does not belong to this design.", nameof(memory));
+
+        SettleCombinational(checkAssertions: false);
+        coverageTracker?.SampleSignals(Get);
+        if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
+    }
+
+    public PortableSimulatorSnapshot CapturePortableSnapshot()
+    {
+        string backend = fourStateBigKernel is not null ? "FourStateArbitrary"
+                       : fourStateKernel is not null ? "FourState64"
+                       : compiledKernel is not null ? "Compiled64"
+                       : "Interpreted";
+
+        var sigKeys = PortableSimulatorSnapshot.BuildUniqueSignalKeys(design);
+        var memKeys = PortableSimulatorSnapshot.BuildUniqueMemoryKeys(design);
+
+        var sigVals = new Dictionary<string, string>(sigKeys.Count, StringComparer.Ordinal);
+        var sigUnk = new Dictionary<string, string>(StringComparer.Ordinal);
+        var sigHz = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (sig, key) in sigKeys)
+        {
+            var w = GetFourStateBig(sig);
+            sigVals[key] = PortableSimulatorSnapshot.FormatDecimal(w.Value);
+            if (!w.UnknownMask.IsZero) sigUnk[key] = PortableSimulatorSnapshot.FormatDecimal(w.UnknownMask);
+            if (!w.HighZMask.IsZero) sigHz[key] = PortableSimulatorSnapshot.FormatDecimal(w.HighZMask);
+        }
+
+        var memVals = new Dictionary<string, string[]>(memKeys.Count, StringComparer.Ordinal);
+        var memUnk = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var memHz = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var (mem, key) in memKeys)
+        {
+            var vals = new string[mem.Depth];
+            var unks = new string[mem.Depth];
+            var hzs = new string[mem.Depth];
+            bool anyUnk = false, anyHz = false;
+            for (int addr = 0; addr < mem.Depth; addr++)
+            {
+                var w = ReadMemoryWordFourState(mem, addr);
+                vals[addr] = PortableSimulatorSnapshot.FormatDecimal(w.Value);
+                if (!w.UnknownMask.IsZero)
+                {
+                    anyUnk = true;
+                    unks[addr] = PortableSimulatorSnapshot.FormatDecimal(w.UnknownMask);
+                }
+                else unks[addr] = "0";
+                if (!w.HighZMask.IsZero)
+                {
+                    anyHz = true;
+                    hzs[addr] = PortableSimulatorSnapshot.FormatDecimal(w.HighZMask);
+                }
+                else hzs[addr] = "0";
+            }
+            memVals[key] = vals;
+            if (anyUnk) memUnk[key] = unks;
+            if (anyHz) memHz[key] = hzs;
+        }
+
+        return new PortableSimulatorSnapshot(
+            PortableSimulatorSnapshot.CurrentSchemaVersion,
+            design.Top.Name,
+            PortableSimulatorSnapshot.ComputeDesignSha256(design),
+            backend,
+            TimePs,
+            sigVals,
+            sigUnk,
+            sigHz,
+            memVals,
+            memUnk,
+            memHz);
+    }
+
+    public SnapshotRestoreResult RestorePortableSnapshot(PortableSimulatorSnapshot snapshot)
+    {
+        if (snapshot is null)
+            return SnapshotRestoreResult.Fail("Snapshot cannot be null.");
+        if (snapshot.SchemaVersion != PortableSimulatorSnapshot.CurrentSchemaVersion)
+            return SnapshotRestoreResult.Fail(
+                $"Unsupported snapshot schemaVersion {snapshot.SchemaVersion}; expected {PortableSimulatorSnapshot.CurrentSchemaVersion}.");
+
+        string expectedSha = PortableSimulatorSnapshot.ComputeDesignSha256(design);
+        if (!string.Equals(snapshot.DesignSha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+            return SnapshotRestoreResult.Fail(
+                $"Design SHA-256 mismatch: snapshot targets '{snapshot.DesignName}' ({snapshot.DesignSha256}), current simulator runs '{design.Top.Name}' ({expectedSha}).");
+
+        if (snapshot.TimePs < 0)
+            return SnapshotRestoreResult.Fail($"Snapshot timePs ({snapshot.TimePs}) must be non-negative.");
+
+        var sigKeys = PortableSimulatorSnapshot.BuildUniqueSignalKeys(design);
+        var memKeys = PortableSimulatorSnapshot.BuildUniqueMemoryKeys(design);
+
+        var parsedSignals = new Dictionary<RtlSignal, FourStateBigWord>(sigKeys.Count);
+        foreach (var (sig, key) in sigKeys)
+        {
+            if (!snapshot.SignalValues.TryGetValue(key, out var rawValStr)
+                || !PortableSimulatorSnapshot.TryParseDecimal(rawValStr, out var vBig))
+                return SnapshotRestoreResult.Fail($"Snapshot is missing or has invalid value for signal '{key}'.");
+
+            BigInteger xBig = BigInteger.Zero;
+            if (snapshot.SignalUnknownMasks.TryGetValue(key, out var rawXStr))
+            {
+                if (!PortableSimulatorSnapshot.TryParseDecimal(rawXStr, out xBig))
+                    return SnapshotRestoreResult.Fail($"Snapshot has invalid unknown mask for signal '{key}'.");
+            }
+
+            BigInteger zBig = BigInteger.Zero;
+            if (snapshot.SignalHighZMasks.TryGetValue(key, out var rawZStr))
+            {
+                if (!PortableSimulatorSnapshot.TryParseDecimal(rawZStr, out zBig))
+                    return SnapshotRestoreResult.Fail($"Snapshot has invalid high-Z mask for signal '{key}'.");
+            }
+
+            var fw = new FourStateBigWord(vBig, xBig, sig.Width, zBig);
+            if (!IsFourState && fw.HasUnknownOrHighZ)
+                return SnapshotRestoreResult.Fail(
+                    $"Cannot restore 4-state X/Z values on signal '{key}' into 2-state backend '{(compiledKernel is not null ? "Compiled64" : "Interpreted")}'.");
+            parsedSignals[sig] = fw;
+        }
+
+        var parsedMemories = new Dictionary<LoweredMemory, FourStateBigWord[]>(memKeys.Count);
+        foreach (var (mem, key) in memKeys)
+        {
+            if (!snapshot.Memories.TryGetValue(key, out var rawArr) || rawArr.Length != mem.Depth)
+                return SnapshotRestoreResult.Fail($"Snapshot memory '{key}' must contain exactly {mem.Depth} words.");
+
+            snapshot.MemoryUnknownMasks.TryGetValue(key, out var xArr);
+            if (xArr is not null && xArr.Length != mem.Depth)
+                return SnapshotRestoreResult.Fail($"Snapshot memory unknown mask '{key}' must contain exactly {mem.Depth} words.");
+
+            snapshot.MemoryHighZMasks.TryGetValue(key, out var zArr);
+            if (zArr is not null && zArr.Length != mem.Depth)
+                return SnapshotRestoreResult.Fail($"Snapshot memory high-Z mask '{key}' must contain exactly {mem.Depth} words.");
+
+            var words = new FourStateBigWord[mem.Depth];
+            int w = mem.ElementShape.Width;
+            for (int addr = 0; addr < mem.Depth; addr++)
+            {
+                if (!PortableSimulatorSnapshot.TryParseDecimal(rawArr[addr], out var vBig))
+                    return SnapshotRestoreResult.Fail($"Invalid value in memory '{key}' at address {addr}.");
+                BigInteger xBig = BigInteger.Zero;
+                if (xArr is not null && !PortableSimulatorSnapshot.TryParseDecimal(xArr[addr], out xBig))
+                    return SnapshotRestoreResult.Fail($"Invalid unknown mask in memory '{key}' at address {addr}.");
+                BigInteger zBig = BigInteger.Zero;
+                if (zArr is not null && !PortableSimulatorSnapshot.TryParseDecimal(zArr[addr], out zBig))
+                    return SnapshotRestoreResult.Fail($"Invalid high-Z mask in memory '{key}' at address {addr}.");
+
+                var fw = new FourStateBigWord(vBig, xBig, w, zBig);
+                if (!IsFourState && fw.HasUnknownOrHighZ)
+                    return SnapshotRestoreResult.Fail(
+                        $"Cannot restore 4-state X/Z memory word at '{key}[{addr}]' into 2-state backend.");
+                words[addr] = fw;
+            }
+            parsedMemories[mem] = words;
+        }
+
+        // All validations succeeded: commit restored state atomically.
+        TimePs = snapshot.TimePs;
+        foreach (var (sig, fw) in parsedSignals)
+        {
+            if (fourStateBigKernel is not null)
+                state4Big![fourStateBigKernel.SignalSlots[sig]] = fw;
+            else if (fourStateKernel is not null)
+                state4![fourStateKernel.SignalSlots[sig]] = new FourStateWord((ulong)fw.Value, (ulong)fw.UnknownMask, sig.Width, (ulong)fw.HighZMask);
+            else if (compiledKernel is not null)
+                stateU64![compiledKernel.SignalSlots[sig]] = (ulong)fw.Value;
+            else
+                state[sig] = fw.Value;
+        }
+
+        foreach (var (mem, words) in parsedMemories)
+        {
+            if (fourStateBigKernel is not null)
+            {
+                int mIdx = fourStateBigKernel.MemorySlots[mem];
+                for (int addr = 0; addr < words.Length; addr++) mem4Big![mIdx][addr] = words[addr];
+            }
+            else if (fourStateKernel is not null)
+            {
+                int mIdx = fourStateKernel.MemorySlots[mem];
+                int w = mem.ElementShape.Width;
+                for (int addr = 0; addr < words.Length; addr++)
+                    mem4![mIdx][addr] = new FourStateWord((ulong)words[addr].Value, (ulong)words[addr].UnknownMask, w, (ulong)words[addr].HighZMask);
+            }
+            else if (compiledKernel is not null)
+            {
+                int mIdx = compiledKernel.MemorySlots[mem];
+                for (int addr = 0; addr < words.Length; addr++) memU64![mIdx][addr] = (ulong)words[addr].Value;
+            }
+            else
+            {
+                var img = memoryImages[mem];
+                for (int addr = 0; addr < words.Length; addr++) img[addr] = words[addr].Value;
+            }
+        }
+
+        foreach (var sched in clocks.Values)
+        {
+            sched.CurrentLevel = !Get(sched.Domain.Clk).IsZero;
+            if (sched.NextEdgePs <= TimePs)
+            {
+                long steps = ((TimePs - sched.NextEdgePs) / sched.HalfPeriodPs) + 1;
+                sched.NextEdgePs += steps * sched.HalfPeriodPs;
+            }
+            else if (sched.NextEdgePs - sched.HalfPeriodPs > TimePs)
+            {
+                long steps = (sched.NextEdgePs - TimePs - 1) / sched.HalfPeriodPs;
+                sched.NextEdgePs -= steps * sched.HalfPeriodPs;
+            }
+        }
+
+        SettleCombinational(checkAssertions: false);
+        coverageTracker?.SampleSignals(Get);
+        if (recordVcd) RecordVcdSnapshot(TimePs, forceAll: false);
+        return SnapshotRestoreResult.Ok();
+    }
 
     public void SetReset(string domain, bool active)
     {
@@ -328,7 +701,17 @@ public sealed class AsyncRtlSimulator
 
         var prev = Get(dom.Rst);
         BigInteger next = active ? 1 : 0;
-        if (fourStateKernel is not null)
+        if (fourStateBigKernel is not null)
+        {
+            state4Big![fourStateBigKernel.SignalSlots[dom.Rst]] = FourStateBigWord.Known(active ? BigInteger.One : BigInteger.Zero, 1);
+            if (dom.AsyncReset && active && fourStateBigKernel.Domains.TryGetValue(domain, out var plan))
+            {
+                for (int i = 0; i < plan.Registers.Length; i++)
+                    if (!plan.ResetLess[i])
+                        state4Big[plan.RegisterSlots[i]] = plan.ResetValues[i];
+            }
+        }
+        else if (fourStateKernel is not null)
         {
             state4![fourStateKernel.SignalSlots[dom.Rst]] = FourStateWord.Known(active ? 1UL : 0UL, 1);
             if (dom.AsyncReset && active && fourStateKernel.Domains.TryGetValue(domain, out var plan))
@@ -484,7 +867,9 @@ public sealed class AsyncRtlSimulator
             bool nextLevel = !sched.CurrentLevel;
             sched.CurrentLevel = nextLevel;
             sched.NextEdgePs = nextTime + sched.HalfPeriodPs;
-            if (fourStateKernel is not null)
+            if (fourStateBigKernel is not null)
+                state4Big![fourStateBigKernel.SignalSlots[sched.Domain.Clk]] = FourStateBigWord.Known(nextLevel ? BigInteger.One : BigInteger.Zero, 1);
+            else if (fourStateKernel is not null)
                 state4![fourStateKernel.SignalSlots[sched.Domain.Clk]] = FourStateWord.Known(nextLevel ? 1UL : 0UL, 1);
             else if (compiledKernel is not null)
                 stateU64![compiledKernel.SignalSlots[sched.Domain.Clk]] = nextLevel ? 1UL : 0UL;
@@ -570,18 +955,18 @@ public sealed class AsyncRtlSimulator
                         {
                             if (!activeDomainNames.Contains(wp.Domain)) continue;
                             var enW = s4[slots[wp.En]];
-                            if (enW.Value != 0 && !enW.HasUnknown)
+                            if (enW.Value != 0 && !enW.HasUnknownOrHighZ)
                             {
                                 var addrW = s4[slots[wp.Addr]];
-                                if (!addrW.HasUnknown && (int)addrW.Value >= 0 && (int)addrW.Value < mem.Depth)
-                                    pendingWrites.Add((mi, (int)addrW.Value, new FourStateWord(s4[slots[wp.Data]].Value, s4[slots[wp.Data]].UnknownMask, w)));
+                                if (!addrW.HasUnknownOrHighZ && (int)addrW.Value >= 0 && (int)addrW.Value < mem.Depth)
+                                    pendingWrites.Add((mi, (int)addrW.Value, new FourStateWord(s4[slots[wp.Data]].Value, s4[slots[wp.Data]].UnknownMask, w, s4[slots[wp.Data]].HighZMask)));
                             }
                         }
                         foreach (var rp in mem.ReadPorts)
                         {
                             if (!activeDomainNames.Contains(rp.Domain)) continue;
                             var enW = s4[slots[rp.En]];
-                            pendingReads.Add((mi, slots[rp.Data], s4[slots[rp.Addr]], enW.Value != 0 && !enW.HasUnknown, rp.Transparent, w));
+                            pendingReads.Add((mi, slots[rp.Data], s4[slots[rp.Addr]], enW.Value != 0 && !enW.HasUnknownOrHighZ, rp.Transparent, w));
                         }
                     }
 
@@ -590,7 +975,7 @@ public sealed class AsyncRtlSimulator
                     {
                         if (!en || transp) continue;
                         var img = m4[mi];
-                        var v = addrW.HasUnknown ? FourStateWord.AllUnknown(w)
+                        var v = addrW.HasUnknownOrHighZ ? FourStateWord.AllUnknown(w)
                               : ((int)addrW.Value >= 0 && (int)addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateWord.Known(0UL, w));
                         nonTransp.Add((dataSlot, v));
                     }
@@ -602,7 +987,7 @@ public sealed class AsyncRtlSimulator
                     {
                         if (!en || !transp) continue;
                         var img = m4[mi];
-                        s4[dataSlot] = addrW.HasUnknown ? FourStateWord.AllUnknown(w)
+                        s4[dataSlot] = addrW.HasUnknownOrHighZ ? FourStateWord.AllUnknown(w)
                                      : ((int)addrW.Value >= 0 && (int)addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateWord.Known(0UL, w));
                     }
                 }
@@ -613,6 +998,76 @@ public sealed class AsyncRtlSimulator
                     var pending = pending4![dom.Name];
                     for (int i = 0; i < plan.Registers.Length; i++)
                         s4[plan.RegisterSlots[i]] = pending[i];
+                }
+            }
+            else if (fourStateBigKernel is not null)
+            {
+                var s4b = state4Big!;
+                var m4b = mem4Big!;
+                var slots = fourStateBigKernel.SignalSlots;
+
+                foreach (var dom in activeDomains)
+                {
+                    if (!fourStateBigKernel.Domains.ContainsKey(dom.Name)) continue;
+                    bool inReset = dom.Rst is not null && !s4b[slots[dom.Rst]].Value.IsZero;
+                    fourStateBigKernel.EvaluateDomainNext(dom.Name, s4b, pending4Big![dom.Name], inReset);
+                }
+
+                if (design.AllMemories.Count > 0)
+                {
+                    var pendingWrites = new List<(int MemIdx, int Addr, FourStateBigWord Data)>();
+                    var pendingReads = new List<(int MemIdx, int DataSlot, FourStateBigWord Addr, bool En, bool Transparent, int Width)>();
+                    for (int mi = 0; mi < design.AllMemories.Count; mi++)
+                    {
+                        var mem = design.AllMemories[mi];
+                        int w = mem.ElementShape.Width;
+                        foreach (var wp in mem.WritePorts)
+                        {
+                            if (!activeDomainNames.Contains(wp.Domain)) continue;
+                            var enW = s4b[slots[wp.En]];
+                            if (!enW.Value.IsZero && !enW.HasUnknownOrHighZ)
+                            {
+                                var addrW = s4b[slots[wp.Addr]];
+                                if (!addrW.HasUnknownOrHighZ && addrW.Value >= 0 && addrW.Value < mem.Depth)
+                                    pendingWrites.Add((mi, (int)addrW.Value, new FourStateBigWord(s4b[slots[wp.Data]].Value, s4b[slots[wp.Data]].UnknownMask, w, s4b[slots[wp.Data]].HighZMask)));
+                            }
+                        }
+                        foreach (var rp in mem.ReadPorts)
+                        {
+                            if (!activeDomainNames.Contains(rp.Domain)) continue;
+                            var enW = s4b[slots[rp.En]];
+                            pendingReads.Add((mi, slots[rp.Data], s4b[slots[rp.Addr]], !enW.Value.IsZero && !enW.HasUnknownOrHighZ, rp.Transparent, w));
+                        }
+                    }
+
+                    var nonTransp = new List<(int DataSlot, FourStateBigWord Val)>();
+                    foreach (var (mi, dataSlot, addrW, en, transp, w) in pendingReads)
+                    {
+                        if (!en || transp) continue;
+                        var img = m4b[mi];
+                        var v = addrW.HasUnknownOrHighZ ? FourStateBigWord.AllUnknown(w)
+                              : (addrW.Value >= 0 && addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateBigWord.Known(BigInteger.Zero, w));
+                        nonTransp.Add((dataSlot, v));
+                    }
+                    foreach (var (mi, addr, data) in pendingWrites)
+                        m4b[mi][addr] = data;
+                    foreach (var (dataSlot, val) in nonTransp)
+                        s4b[dataSlot] = val;
+                    foreach (var (mi, dataSlot, addrW, en, transp, w) in pendingReads)
+                    {
+                        if (!en || !transp) continue;
+                        var img = m4b[mi];
+                        s4b[dataSlot] = addrW.HasUnknownOrHighZ ? FourStateBigWord.AllUnknown(w)
+                                      : (addrW.Value >= 0 && addrW.Value < img.Length ? img[(int)addrW.Value] : FourStateBigWord.Known(BigInteger.Zero, w));
+                    }
+                }
+
+                foreach (var dom in activeDomains)
+                {
+                    if (!fourStateBigKernel.Domains.TryGetValue(dom.Name, out var plan)) continue;
+                    var pending = pending4Big![dom.Name];
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                        s4b[plan.RegisterSlots[i]] = pending[i];
                 }
             }
             else if (compiledKernel is not null)
@@ -839,7 +1294,11 @@ public sealed class AsyncRtlSimulator
     {
         void RunCombPass()
         {
-            if (fourStateKernel is not null)
+            if (fourStateBigKernel is not null)
+            {
+                fourStateBigKernel.SettleComb(state4Big!, mem4Big!);
+            }
+            else if (fourStateKernel is not null)
             {
                 fourStateKernel.SettleComb(state4!, mem4!);
             }
@@ -874,7 +1333,22 @@ public sealed class AsyncRtlSimulator
         {
             if (!dom.AsyncReset || dom.Rst is null) continue;
             if (Get(dom.Rst).IsZero) continue;
-            if (fourStateKernel is not null)
+            if (fourStateBigKernel is not null)
+            {
+                if (fourStateBigKernel.Domains.TryGetValue(domName, out var plan))
+                {
+                    var s4 = state4Big!;
+                    for (int i = 0; i < plan.Registers.Length; i++)
+                    {
+                        if (!plan.ResetLess[i] && s4[plan.RegisterSlots[i]] != plan.ResetValues[i])
+                        {
+                            s4[plan.RegisterSlots[i]] = plan.ResetValues[i];
+                            asyncResetChanged = true;
+                        }
+                    }
+                }
+            }
+            else if (fourStateKernel is not null)
             {
                 if (fourStateKernel.Domains.TryGetValue(domName, out var plan))
                 {
@@ -1055,10 +1529,10 @@ public sealed class AsyncRtlSimulator
         foreach (var (sig, id) in vcdIds)
         {
             string encoded;
-            if (fourStateKernel is not null)
+            if (fourStateKernel is not null || fourStateBigKernel is not null)
             {
-                var w = GetFourState(sig);
-                encoded = sig.Width == 1 ? w.FormatBinary(1) : w.FormatBinary(sig.Width);
+                var w = GetFourStateBig(sig);
+                encoded = w.FormatBinary();
             }
             else
             {

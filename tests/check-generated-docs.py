@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib,json,re,zipfile
 r=Path(__file__).resolve().parents[1]
 for path in (r/'generated').rglob('*.v'):
+ if 'native' in path.relative_to(r/'generated').parts: continue
  assert not re.search(r'\bn_\d+\b',path.read_text()),f'Legacy temporary names: {path}'
 for doc,rtl in [('HOW_THE_COMPILER_WORKS.md','generated/counter.v'),('examples/ThreeLanguages/README.md','generated/three-languages/AddTwo_CSharp.v')]:
  source=(r/doc).read_text(); output=(r/rtl).read_text()

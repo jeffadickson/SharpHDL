@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Numerics;
 using Axi4BurstMasterSpec;
 using Dafny;
+using FourStateLogicSpec;
 using GateNetlistAigSpec;
 using PipelineRetiming;
 using RoundRobinArbiterSpec;
@@ -15,8 +16,8 @@ using SharpHDL.HLS;
 using SharpHDL.Simulation;
 
 // Cross-check SharpHDL's actual RTL (RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder, CilToRtlBridge,
-// Axi4BurstSplitterRtl, Axi4BurstMaster, StreamSplit, StreamOfBlocks, ModuloLoopScheduler, GateNetlist) step-by-step
-// against compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
+// Axi4BurstSplitterRtl, Axi4BurstMaster, StreamSplit, StreamOfBlocks, ModuloLoopScheduler, GateNetlist, FourStateOps)
+// step-by-step against compiled Dafny 4.11.0 machine-verified oracles in BOTH interpreted and compiled 64-bit JIT modes.
 
 VerifyArbiter(compiled: false);
 VerifyArbiter(compiled: true);
@@ -34,8 +35,9 @@ VerifySchedulingInvariants(compiled: false);
 VerifySchedulingInvariants(compiled: true);
 VerifyGateNetlistAig(compiled: false);
 VerifyGateNetlistAig(compiled: true);
+VerifyFourStateLogic();
 
-Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder, PipelineRetiming, Axi4BurstMaster, StreamDataflow, SchedulingInvariants, and GateNetlistAig oracles match SharpHDL RTL & gate netlist bit-for-bit across exhaustive and randomized traces (interpreted + 64-bit JIT).");
+Console.WriteLine("PASS: Dafny-compiled RoundRobinArbiter, StreamSkidBuffer, WishboneDecoder, PipelineRetiming, Axi4BurstMaster, StreamDataflow, SchedulingInvariants, GateNetlistAig, and FourStateLogic oracles match SharpHDL RTL, gate netlist, and 4-state kernels bit-for-bit across exhaustive and randomized traces.");
 
 static void VerifyArbiter(bool compiled)
 {
@@ -864,3 +866,125 @@ sealed class AxiMasterHarness : Component
         return m;
     }
 }
+
+partial class Program
+{
+    static void VerifyFourStateLogic()
+    {
+        static FourStateWord ToWord1(int code) => code switch
+        {
+            0 => FourStateWord.Known(0UL, 1),
+            1 => FourStateWord.Known(1UL, 1),
+            2 => FourStateWord.AllUnknown(1),
+            3 => FourStateWord.HighZ(1),
+            _ => throw new ArgumentOutOfRangeException(nameof(code))
+        };
+
+        static int FromWord1(FourStateWord w)
+        {
+            bool x = (w.UnknownMask & 1UL) != 0;
+            bool z = (w.HighZMask & 1UL) != 0;
+            bool v = (w.Value & 1UL) != 0;
+            if (x) return 2;
+            if (z) return 3;
+            return v ? 1 : 0;
+        }
+
+        static FourStateBigWord ToBigAt(int code, int width, int bitPos) => code switch
+        {
+            0 => new FourStateBigWord(BigInteger.Zero, BigInteger.Zero, width, BigInteger.Zero),
+            1 => new FourStateBigWord(BigInteger.One << bitPos, BigInteger.Zero, width, BigInteger.Zero),
+            2 => new FourStateBigWord(BigInteger.Zero, BigInteger.One << bitPos, width, BigInteger.Zero),
+            3 => new FourStateBigWord(BigInteger.Zero, BigInteger.Zero, width, BigInteger.One << bitPos),
+            _ => throw new ArgumentOutOfRangeException(nameof(code))
+        };
+
+        static int FromBigAt(FourStateBigWord w, int bitPos)
+        {
+            bool x = !((w.UnknownMask >> bitPos) & 1).IsZero;
+            bool z = !((w.HighZMask >> bitPos) & 1).IsZero;
+            bool v = !((w.Value >> bitPos) & 1).IsZero;
+            if (x) return 2;
+            if (z) return 3;
+            return v ? 1 : 0;
+        }
+
+        const int wideW = 96;
+        const int wideBit = 70;
+
+        for (int a = 0; a < 4; a++)
+        {
+            var wa = ToWord1(a);
+            var ba1 = FourStateBigWord.FromWord(wa, 1);
+            var baWide = ToBigAt(a, wideW, wideBit);
+
+            int expNot = (int)FourStateLogicSpec.__default.OracleNot4(a);
+            int gotNot = FromWord1(FourStateOps.Not(wa, 1));
+            int gotNotB1 = FromBigAt(FourStateBigOps.Not(ba1, 1), 0);
+            int gotNotWide = FromBigAt(FourStateBigOps.Not(baWide, wideW), wideBit);
+            if (gotNot != expNot || gotNotB1 != expNot || gotNotWide != expNot)
+                throw new Exception($"FourState Not mismatch for a={a}: exp={expNot}, got=({gotNot},{gotNotB1},{gotNotWide})");
+
+            for (int b = 0; b < 4; b++)
+            {
+                var wb = ToWord1(b);
+                var bb1 = FourStateBigWord.FromWord(wb, 1);
+                var bbWide = ToBigAt(b, wideW, wideBit);
+
+                void AssertPair(string op, int exp, int g64, int gb1, int gbWide)
+                {
+                    if (g64 != exp || gb1 != exp || gbWide != exp)
+                        throw new Exception($"FourState {op} mismatch for ({a},{b}): exp={exp}, got=({g64},{gb1},{gbWide})");
+                }
+
+                AssertPair("And", (int)FourStateLogicSpec.__default.OracleAnd4(a, b),
+                    FromWord1(FourStateOps.And(wa, wb, 1)),
+                    FromBigAt(FourStateBigOps.And(ba1, bb1, 1), 0),
+                    FromBigAt(FourStateBigOps.And(baWide, bbWide, wideW), wideBit));
+
+                AssertPair("Or", (int)FourStateLogicSpec.__default.OracleOr4(a, b),
+                    FromWord1(FourStateOps.Or(wa, wb, 1)),
+                    FromBigAt(FourStateBigOps.Or(ba1, bb1, 1), 0),
+                    FromBigAt(FourStateBigOps.Or(baWide, bbWide, wideW), wideBit));
+
+                AssertPair("Xor", (int)FourStateLogicSpec.__default.OracleXor4(a, b),
+                    FromWord1(FourStateOps.Xor(wa, wb, 1)),
+                    FromBigAt(FourStateBigOps.Xor(ba1, bb1, 1), 0),
+                    FromBigAt(FourStateBigOps.Xor(baWide, bbWide, wideW), wideBit));
+
+                AssertPair("ResolveWire", (int)FourStateLogicSpec.__default.OracleResolve(a, b),
+                    FromWord1(FourStateOps.ResolveWire(wa, wb, 1)),
+                    FromBigAt(FourStateBigOps.ResolveWire(ba1, bb1, 1), 0),
+                    FromBigAt(FourStateBigOps.ResolveWire(baWide, bbWide, wideW), wideBit));
+
+                AssertPair("ResolveTri0", (int)FourStateLogicSpec.__default.OracleResolveTri0(a, b),
+                    FromWord1(FourStateOps.ResolveTri0(stackalloc[] { wa, wb }, 1)),
+                    FromBigAt(FourStateBigOps.ResolveTri0(new[] { ba1, bb1 }, 1), 0),
+                    FromBigAt(FourStateBigOps.ResolveTri0(new[] { baWide, bbWide }, wideW), wideBit));
+
+                AssertPair("ResolveTri1", (int)FourStateLogicSpec.__default.OracleResolveTri1(a, b),
+                    FromWord1(FourStateOps.ResolveTri1(stackalloc[] { wa, wb }, 1)),
+                    FromBigAt(FourStateBigOps.ResolveTri1(new[] { ba1, bb1 }, 1), 0),
+                    FromBigAt(FourStateBigOps.ResolveTri1(new[] { baWide, bbWide }, wideW), wideBit));
+
+                AssertPair("TriBuf", (int)FourStateLogicSpec.__default.OracleTriBuf(a, b),
+                    FromWord1(FourStateOps.TriStateBuffer(wa, wb, 1)),
+                    FromBigAt(FourStateBigOps.TriStateBuffer(wa == FourStateWord.Known(1UL, 1) ? FourStateBigWord.Known(1, 1) : ba1, bb1, 1), 0),
+                    FromBigAt(FourStateBigOps.TriStateBuffer(ba1, bbWide, wideW), wideBit));
+
+                for (int c = 0; c < 4; c++)
+                {
+                    var wc = ToWord1(c);
+                    var bc1 = FourStateBigWord.FromWord(wc, 1);
+                    int expMux = (int)FourStateLogicSpec.__default.OracleMux4(c, a, b);
+                    int gotMux64 = FromWord1(FourStateOps.Mux(wc, wa, wb, 1));
+                    int gotMuxB1 = FromBigAt(FourStateBigOps.Mux(bc1, ba1, bb1, 1), 0);
+                    int gotMuxWide = FromBigAt(FourStateBigOps.Mux(bc1, baWide, bbWide, wideW), wideBit);
+                    if (gotMux64 != expMux || gotMuxB1 != expMux || gotMuxWide != expMux)
+                        throw new Exception($"FourState Mux mismatch for (c={c},t={a},f={b}): exp={expMux}, got=({gotMux64},{gotMuxB1},{gotMuxWide})");
+                }
+            }
+        }
+    }
+}
+

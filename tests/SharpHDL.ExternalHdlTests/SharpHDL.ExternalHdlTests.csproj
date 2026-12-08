@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SharpHDL/SharpHDL.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.Core/SharpHDL.Core.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.Simulation/SharpHDL.Simulation.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.RTL/SharpHDL.RTL.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.HLS/SharpHDL.HLS.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.Tooling/SharpHDL.Tooling.csproj" />
+    <ProjectReference Include="../../src/SharpHDL.Generators/SharpHDL.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+  </ItemGroup>
+</Project>
