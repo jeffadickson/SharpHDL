@@ -38,4 +38,10 @@
   <ItemGroup><Compile Include="../../examples/ScheduledMultiRam.cs" Link="ScheduledMultiRam.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../examples/ScheduledSharedRam.cs" Link="ScheduledSharedRam.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../Shared/MemoryCollisionCampaign.cs" Link="MemoryCollisionCampaign.cs" /></ItemGroup>
+  <ItemGroup>
+    <!-- Build and copy the exact integration tools alongside the test binary.
+         Their embedded example types stay outside the test compilation namespace. -->
+    <ProjectReference Include="../../tools/SharpHDL.Cli/SharpHDL.Cli.csproj" Aliases="IntegrationTools" />
+    <ProjectReference Include="../../tools/SharpHDL.Live/SharpHDL.Live.csproj" Aliases="IntegrationTools" />
+  </ItemGroup>
 </Project>

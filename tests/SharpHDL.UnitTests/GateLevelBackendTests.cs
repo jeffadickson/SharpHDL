@@ -603,6 +603,7 @@ public sealed class GateLevelBackendTests
     }
 
     [Fact]
+    [Trait("Tier", "ExternalHdl")]
     public void GateNetlistEmitter_passes_iverilog_yosys_check_and_proves_live_equiv_against_MultiDomainVerilogEmitter()
     {
         // 1. Combinational multi-op ALU: live equivalence between MultiDomainVerilogEmitter and GateNetlistEmitter.

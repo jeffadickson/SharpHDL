@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-13",
+  "baseline": "33adb9a",
+  "integratedParents": [
+    "76338c6",
+    "207d903"
+  ],
+  "status": "completed-with-limitations",
+  "windowsArtifacts": "E:\\Artifacts\\SharpHDL-integrated-9a556b1b59fd4324938097aeccaf8dfa",
+  "linuxArtifacts": "/tmp/sharphdl-integrated-djFePK",
+  "completed": {
+    "targetedWindowsCoveredTests": {
+      "failed": 0,
+      "passed": 8
+    },
+    "pythonGuard": {
+      "linePercent": 100,
+      "negativeFixtures": [
+        "tracked legacy HDL name",
+        "changed source hash",
+        "changed binary hash"
+      ],
+      "branchPercent": 93.75
+    },
+    "nodeTests": {
+      "failed": 0,
+      "passed": 16,
+      "branchPercent": 72.08,
+      "linePercent": 46.11,
+      "scope": "Node unit tests and built-in coverage; some UI adapter modules loaded but not exercised. No browser or VS Code host visual qualification."
+    }
+  },
+  "limitations": [
+    "Broad unit filter excludes the historical Z80Tests class, not every Z80-related test. Other oracle/property tests execute.",
+    "Native tests are explicitly tagged: 14 existing theory cases excluded from Windows managed tier and included in Linux unit tier; assertions were not weakened.",
+    "Coverage excludes test-assembly CIL input methods and the Live CilPipelineKernel. Coverage scopes differ across projects/platforms; values are not an aggregate. Child-process reports are not separately merged.",
+    "The compiled source checkout must remain available for fixtures. Bounded content root qualifies the integration fixture; startup scaling in arbitrary product working directories is not established.",
+    "ExternalHdl passed, including bounded Yosys synth_gowin for an assertion monitor, but its requested coverage collector was unavailable. Optional Docker/VeloFormal campaigns, board place-and-route and FPGA programming were not run.",
+    "StrictDoc parsing and production trace validation passed; complete engineering/API site build remains unverified after timeout, and API compilation/Sphinx stages were not reached.",
+    "No new performance, Native AOT, Stryker.NET or fuzz campaign; existing seeded FsCheck properties ran as part of unit suites.",
+    "Tracked-name/source/binary negative fixtures are controlled fault injection, not a Stryker campaign or solver proof.",
+    "Automatic memory-aware HLS scheduling remains future; standalone scheduling passes are foundations only."
+  ],
+  "policy": {
+    "ci": "unchanged/disabled",
+    "push": "not performed",
+    "nativeAot": "deferred"
+  },
+  "tools": {
+    "yosys": "0.33 (2584903a060)",
+    "windowsSdk": "10.0.405",
+    "sphinx": "9.2.0",
+    "coveragePy": "7.17.0",
+    "gcc": "13.3.0",
+    "linuxSdk": "10.0.402",
+    "iverilog": "12.0 stable",
+    "nativeZ3": "4.12.2 pinned SHA checked by setup-z3-linux.sh",
+    "strictdoc": "0.30.4"
+  },
+  "results": {
+    "linuxExternalHdl": {
+      "coverage": "unmeasured: project has no XPlat Code Coverage collector",
+      "skipped": 0,
+      "log": "external.log",
+      "failed": 0,
+      "filter": "Tier=ExternalHdl",
+      "passed": 5,
+      "verifiedScope": [
+        "tool discovery and missing-path rejection",
+        "signed/unsigned matrix kernel differential simulation",
+        "attributed struct/union and CSR differential simulation",
+        "Core bridge versus multi-domain HDL differential simulation",
+        "assertion monitor yosys synth_gowin and check"
+      ]
+    },
+    "linuxDocumentationTests": {
+      "branchPercent": 10.22,
+      "failed": 0,
+      "passed": 4,
+      "linePercent": 3.29,
+      "log": "docs.log"
+    },
+    "windowsDocumentationTests": {
+      "branchPercent": 16.13,
+      "failed": 0,
+      "passed": 4,
+      "linePercent": 24.81,
+      "log": "docs.log"
+    },
+    "requirements": {
+      "future": 1,
+      "traceLog": "requirements-trace-final.log",
+      "unmapped": 16,
+      "partial": 18,
+      "siteLog": "documentation-qualified.log",
+      "completeSite": "NOT QUALIFIED: combined HTML/JSON export TimedOut at 10-minute stage deadline",
+      "jsonExport": "strictdoc-json/json/index.json",
+      "draft": 1,
+      "requirements": 70,
+      "verifiedBounded": 26,
+      "traceRows": 54,
+      "historical": 8,
+      "parseLog": "strictdoc-json.log"
+    },
+    "linuxCommands": {
+      "campaign": "PASS structured validation, failed stage, cancellation and completion contracts",
+      "log": "commands.log",
+      "branchPercent": 5.68,
+      "campaignEvidence": "/tmp/sharphdl-command-check-AkyeYW",
+      "failed": 0,
+      "linePercent": 10.61,
+      "passed": 19
+    },
+    "windowsFinalLive": {
+      "scope": "Final ArgumentList startup change after broad run",
+      "failed": 0,
+      "passed": 7,
+      "log": "final-live.log"
+    },
+    "windowsManaged": {
+      "log": "qualified-unit.log",
+      "linesCovered": 17803,
+      "passed": 556,
+      "failed": 0,
+      "linePercent": 72.78,
+      "branchesValid": 16389,
+      "skipped": 0,
+      "branchesCovered": 9605,
+      "branchPercent": 58.6,
+      "filter": "FullyQualifiedName!~Z80Tests&Tier!=ExternalHdl",
+      "linesValid": 24461
+    },
+    "linuxUnit": {
+      "log": "qualified-unit.log",
+      "linesCovered": 18716,
+      "passed": 570,
+      "failed": 0,
+      "linePercent": 76.51,
+      "branchesValid": 16389,
+      "skipped": 0,
+      "branchesCovered": 9996,
+      "branchPercent": 60.99,
+      "filter": "FullyQualifiedName!~Z80Tests",
+      "linesValid": 24461
+    },
+    "windowsCommands": {
+      "branchPercent": 5.69,
+      "failed": 0,
+      "passed": 19,
+      "linePercent": 10.61,
+      "log": "commands.log"
+    },
+    "linuxFinalLive": {
+      "failed": 0,
+      "passed": 7,
+      "scope": "Final ArgumentList implementation, recompiled after broad run",
+      "log": "final-live.log"
+    }
+  },
+  "failuresRetained": [
+    "Initial root discovery, missing native tools, Windows /tmp path, and coverage-modified CIL input failures were retained in unit.log and unit-fixed.log.",
+    "final-unit.log: Windows 555 passed / 1 failed cold process outcome deadline; corrected process fixture isolation and startup allowance.",
+    "Linux unit-before-isolation.log and unit.log: 569 passed / 1 live startup timeout; bounded content root regression then passed.",
+    "final-process.log: 26 passed / 1 Windows quoted trailing separator failure; fixed with ArgumentList and final-live passed 7/7.",
+    "documentation: default global Python lacked StrictDoc. documentation-qualified: correct environment reached HTML export but exceeded 10 minutes.",
+    "Temporary WSL launchers returned failure after successful TRX results because final tail paths carried CRLF; normalized LF launcher used for final focused regression.",
+    "The final trace validator rejected an initially mistyped discovery-test symbol; the reference was corrected to the actual method and validation rerun."
+  ],
+  "replay": {
+    "FsCheck": "1145655947,296144285",
+    "checkedConversionCases": 100,
+    "timeoutValidationCases": 40
+  },
+  "commands": [
+    "dotnet test tests/SharpHDL.UnitTests -c Release -m:2 -nr:false --artifacts-path <run>/managed --filter <platform-filter> --settings tests/SharpHDL.UnitTests/coverage.runsettings --collect:\"XPlat Code Coverage\" --results-directory <run>/qualified-unit --logger trx --blame-hang-timeout 5m --blame-hang-dump-type none",
+    "dotnet test tests/SharpHDL.CommandTests -c Release -m:2 -nr:false --artifacts-path <run>/aux-managed --collect:\"XPlat Code Coverage\" --results-directory <run>/commands --logger trx",
+    "bash tests/check-campaign-commands-linux.sh <existing-native-/tmp-run>",
+    "dotnet test tests/SharpHDL.DocumentationTests -c Release -m:2 -nr:false --artifacts-path <run>/managed --collect:\"XPlat Code Coverage\" --results-directory <run>/docs --logger trx",
+    "dotnet test tests/SharpHDL.ExternalHdlTests -c Release -m:2 -nr:false --artifacts-path <run>/managed --filter Tier=ExternalHdl --collect:\"XPlat Code Coverage\" --results-directory <run>/external --logger trx",
+    "<docs-python> -c \"from strictdoc.cli.main import main; main()\" export <git-ls-files-*.sdoc> --formats json --no-parallelization --output-dir <run>/strictdoc-json",
+    "dotnet fsi --reference:<built-DocBuilder.dll> --exec tests/check-requirements-export.fsx <repo> <real-StrictDoc-JSON-index>"
+  ],
+  "sourceHashes": {
+    "tests/SharpHDL.UnitTests/FixedPointVectorAndDualPortRamTests.cs": "836c1fb42ee869c3ba418d4c5d5df8cdea57e2723148529d9533599f52b12487",
+    "tests/SharpHDL.UnitTests/StreamAndAxi4DafnyTests.cs": "aef631124d15cc1a5642228cf7a5ab19bc75d2635237d684118fecba90cc96e5",
+    "tests/SharpHDL.UnitTests/HdlToolRunnerTests.cs": "ac917cea4d3ee364eb7f68f7d668c0b6361b72b8c058ba68b288b79e6c03e630",
+    "tests/check-requirements-export.fsx": "ac6374e02fdaec1964ef8adadf03a255430fc9349e86f90d790994961ca30501",
+    "tests/SharpHDL.UnitTests/SharpHDL.UnitTests.csproj": "f9b60aa09f38a8878540b6f36f0306588f49680d497eb78692a6fc7b865fb2da",
+    "tests/check-campaign-commands-linux.sh": "e0b95888211c38741551d62c450becc818b644b7bb7c76f670d3c8624d4e34be",
+    "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs": "a1d1d695f018b20384bdf061ed04f4d1d58303879c82c8314d595981a99a0041",
+    "tools/SharpHDL.Live/UnifiedDebugService.cs": "e6ea0fe3097292d759ad998e2540316e43c95d03d03e99fccdb167bf5a221fdb",
+    "tests/SharpHDL.UnitTests/ToolCommandTests.cs": "41a4cd4707d95c3ddc851e214510ac4c39f1f818d65fd4815a44704ab45101de",
+    "tests/SharpHDL.UnitTests/MemoryDspAndEmittersTests.cs": "9a912799d274402e1a67466b413b4f8ebfc1202e80ce1ba24a0e89449ebb39b5",
+    "tests/SharpHDL.UnitTests/GateLevelBackendTests.cs": "9f1c96b26240afaf7594773d0312e2056069818d2beb34da7d242c60c04e88c2",
+    "tests/check-generated-docs.py": "9693e0855b5815be23c3174aa6489ed956f73060070542eb112f9c2309588f97",
+    "tests/SharpHDL.UnitTests/ProcessIntegrationCollection.cs": "3f9fba671dbd350a565b153c6274c67b7dc7aaf0f7678d109a5a5c132e53a7a8"
+  },
+  "sourceHashConvention": "SHA-256 of actual working-file bytes after testing; LF-normalized counterparts support Git checkout comparison.",
+  "sourceLfHashes": {
+    "tests/check-generated-docs.py": "24171cdaa969541a347985aeb1cbc7edb9b9b9bb0a006460304fc172be914ee1",
+    "tests/SharpHDL.UnitTests/StreamAndAxi4DafnyTests.cs": "b230a6fa995dc5c9baaba073f16d22ea76881bf1de5c6f4290c506b9ddd86279",
+    "tests/SharpHDL.UnitTests/SharpHDL.UnitTests.csproj": "e50078304c6871d5ac42a90f86e6c80765ebe2f2c879020698592a0ed93c076a",
+    "tests/check-campaign-commands-linux.sh": "e0b95888211c38741551d62c450becc818b644b7bb7c76f670d3c8624d4e34be",
+    "tests/SharpHDL.UnitTests/MemoryDspAndEmittersTests.cs": "66ca5af565ba137f33af9f3625ba0f5263d720bcaab1913d25b75e0ad195a71f",
+    "tests/SharpHDL.UnitTests/FixedPointVectorAndDualPortRamTests.cs": "5ed2893cff08b2ccaf2053ced0649fdd40436302e0d61a0245798b58f3edebe8",
+    "tests/check-requirements-export.fsx": "7d6b630702673cb0175e242075351e05ce365a1b6643032b8eaf33ce2dc1ce60",
+    "tests/SharpHDL.UnitTests/GateLevelBackendTests.cs": "3ed41feb0ed6bcecbe13c573c18bcea3385ce60d4476012d1fd31493481a6fb7",
+    "tests/SharpHDL.UnitTests/HdlToolRunnerTests.cs": "ac917cea4d3ee364eb7f68f7d668c0b6361b72b8c058ba68b288b79e6c03e630",
+    "tools/SharpHDL.Live/UnifiedDebugService.cs": "b507602c5843bbfebceee988e627789c98f714ad35d72b984392eaa61e8eb8b2",
+    "tests/SharpHDL.UnitTests/ToolCommandTests.cs": "e19feec2e987415c81ce6128ab47ce970679c5377e1fc15a32d4f99856dd05cc",
+    "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs": "cbf475ed625173d8110e24a8e80ef303b4e95b455108848dcf84c47b1885d5f2",
+    "tests/SharpHDL.UnitTests/ProcessIntegrationCollection.cs": "79457f379472db3912486b9ec9a99abbbf569bb702ae4e7864ccb8725d974067"
+  }
+}

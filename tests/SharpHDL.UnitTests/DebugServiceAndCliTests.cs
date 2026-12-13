@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -9,11 +10,17 @@ using SharpHDL;
 using SharpHDL.Core.Rtl;
 using SharpHDL.Simulation;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace SharpHDL.UnitTests;
 
+[Collection(ProcessIntegrationCollection.Name)]
 public sealed class DebugServiceAndCliTests
 {
+    private readonly ITestOutputHelper output;
+
+    public DebugServiceAndCliTests(ITestOutputHelper output) => this.output = output;
+
     private sealed class CounterRamRtl : Component
     {
         public RtlSignal En => Port("en");
@@ -164,14 +171,17 @@ public sealed class DebugServiceAndCliTests
     public async Task SharpHDL_Live_serves_pipeline_cil_tinyrisc_hello_world_and_rv32_over_localhost()
     {
         string root = FindRepoRoot();
-        string liveDll = FindBinary(root, "tools/SharpHDL.Live", "SharpHDL.Live.dll");
+        string liveDll = FindBinary("SharpHDL.Live.dll");
         int port = AllocateFreeTcpPort();
         string baseUrl = $"http://127.0.0.1:{port}";
 
         using var proc = new Process
         {
-            StartInfo = new ProcessStartInfo("dotnet", $"\"{liveDll}\" --urls {baseUrl}")
+            // Keep ASP.NET configuration watchers out of an arbitrarily large source tree.
+            // Static documentation still resolves from WorkingDirectory below.
+            StartInfo = new ProcessStartInfo("dotnet")
             {
+                ArgumentList = { liveDll, "--urls", baseUrl, "--contentRoot", AppContext.BaseDirectory },
                 WorkingDirectory = root,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -179,6 +189,10 @@ public sealed class DebugServiceAndCliTests
             }
         };
         proc.Start();
+        // Observe both pipes throughout the HTTP fixture to avoid blocking the
+        // server on a full pipe and retain diagnostics when a request fails.
+        Task<string> serverOutput = proc.StandardOutput.ReadToEndAsync();
+        Task<string> serverError = proc.StandardError.ReadToEndAsync();
         try
         {
             using var http = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(10) };
@@ -224,6 +238,9 @@ public sealed class DebugServiceAndCliTests
         {
             if (!proc.HasExited)
                 proc.Kill(entireProcessTree: true);
+            await proc.WaitForExitAsync();
+            output.WriteLine(await serverOutput);
+            output.WriteLine(await serverError);
         }
     }
 
@@ -231,8 +248,10 @@ public sealed class DebugServiceAndCliTests
     public void SharpHDL_Cli_runs_all_new_verbs_and_enforces_railway_exit_codes()
     {
         string root = FindRepoRoot();
-        string cliDll = FindBinary(root, "tools/SharpHDL.Cli", "SharpHDL.Cli.dll");
-        string tmp = Path.Combine("/tmp", "sharphdl-cli-test-" + Guid.NewGuid().ToString("N"));
+        string cliDll = FindBinary("SharpHDL.Cli.dll");
+        string parent = Environment.GetEnvironmentVariable("CODEX_ARTIFACT_ROOT") ?? Path.GetTempPath();
+        Assert.True(Directory.Exists(parent), "The integration artifact parent must exist.");
+        string tmp = Path.Combine(parent, "sharphdl-cli-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
 
         try
@@ -285,25 +304,23 @@ public sealed class DebugServiceAndCliTests
         }
     }
 
-    private static string FindRepoRoot()
+    private static string FindRepoRoot([CallerFilePath] string sourcePath = "")
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new DirectoryNotFoundException("Could not locate SharpHDL repository root.");
+        // Test outputs may live on a different drive or native Linux filesystem.
+        // The integration fixture needs this checkout's examples and web assets.
+        string root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "..", ".."));
+        if (Directory.Exists(root) && File.Exists(Path.Combine(root, "AGENTS.md")))
+            return root;
+        throw new DirectoryNotFoundException($"Could not locate the compiled source checkout at {root}.");
     }
 
-    private static string FindBinary(string repoRoot, string projRelDir, string dllName)
+    private static string FindBinary(string dllName)
     {
-        string release = Path.Combine(repoRoot, projRelDir, "bin", "Release", "net10.0", dllName);
-        if (File.Exists(release)) return release;
-        string debug = Path.Combine(repoRoot, projRelDir, "bin", "Debug", "net10.0", dllName);
-        if (File.Exists(debug)) return debug;
-        throw new FileNotFoundException($"Build {projRelDir} before running test; checked {release} and {debug}.");
+        // Project references copy the tools from this build. Searching conventional
+        // repository outputs could accidentally select an older assembly.
+        string binary = Path.Combine(AppContext.BaseDirectory, dllName);
+        if (File.Exists(binary)) return binary;
+        throw new FileNotFoundException($"Missing integration tool from this test build: {binary}.");
     }
 
     private static int AllocateFreeTcpPort()
@@ -317,7 +334,8 @@ public sealed class DebugServiceAndCliTests
 
     private static async Task WaitForServerReadyAsync(HttpClient client)
     {
-        for (int i = 0; i < 80; i++)
+        var startup = Stopwatch.StartNew();
+        while (startup.Elapsed < TimeSpan.FromMinutes(1))
         {
             try
             {
@@ -327,7 +345,7 @@ public sealed class DebugServiceAndCliTests
             catch (HttpRequestException) { }
             await Task.Delay(125);
         }
-        throw new TimeoutException("SharpHDL.Live server did not respond on localhost within 10s.");
+        throw new TimeoutException("SharpHDL.Live server did not respond on localhost within the startup deadline.");
     }
 
     private static async Task<JsonElement> PostJsonAsync(HttpClient http, string path, object body)

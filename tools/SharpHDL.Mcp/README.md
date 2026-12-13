@@ -91,6 +91,7 @@ not start their console entry points. Native solver setup and the explicitly
 selected Python environments follow the campaign CLI instructions.
 
 Run `dotnet test tests/SharpHDL.CommandTests -c Release` for actual SDK
-client/server integration, with the repository's memory watchdog and artifact
-policies applied. The tests launch real processes and retain their evidence.
+client/server integration, with the repository's artifact policies applied.
+Ordinary verification uses OS-managed memory and paging. Mutation testing retains
+runaway monitoring. The tests launch real processes and retain their evidence.
 [Coverage inventory and reuse decision](../../docs/COMMAND_COVERAGE.md)

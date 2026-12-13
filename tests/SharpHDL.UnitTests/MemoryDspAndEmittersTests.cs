@@ -516,6 +516,7 @@ public sealed class MemoryDspAndEmittersTests
     }
 
     [Fact]
+    [Trait("Tier", "ExternalHdl")]
     public void VerilogNameSanitizer_and_MultiDomainVerilogEmitter_sanitize_reserved_keywords_and_pass_iverilog_yosys()
     {
         var comp = new KeywordHostComponent();
@@ -532,6 +533,7 @@ public sealed class MemoryDspAndEmittersTests
     }
 
     [Fact]
+    [Trait("Tier", "ExternalHdl")]
     public void C99ModelEmitter_differential_matches_AsyncRtlSimulator_across_200_cycles_and_rejects_unsupported()
     {
         // 1. Differential test Counter, StreamSkidBuffer, and SyncFifo with gcc -std=c99 -Wall -Wextra -Werror.

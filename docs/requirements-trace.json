@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "uid": "QUAL-ARTIFACT-001",
+      "status": "verified_bounded",
+      "implementation": ["tests/SharpHDL.UnitTests/SharpHDL.UnitTests.csproj", "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs", "tests/SharpHDL.UnitTests/ProcessIntegrationCollection.cs", "tools/SharpHDL.Live/UnifiedDebugService.cs"],
+      "tests": [
+        {"file": "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs", "method": "SharpHDL_Cli_runs_all_new_verbs_and_enforces_railway_exit_codes"},
+        {"file": "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs", "method": "SharpHDL_Live_serves_pipeline_cil_tinyrisc_hello_world_and_rv32_over_localhost"},
+        {"file": "tests/SharpHDL.ExternalHdlTests/ExternalHdlToolchainTests.cs", "method": "ToolchainDiscovery_resolves_iverilog_vvp_yosys_and_rejects_missing_explicit_paths"}
+      ],
+      "evidence": ["docs/verification/integrated-qualification-2026-12-13.json"],
+      "limitations": "Separate Windows managed and Linux native artifacts; final startup changes receive focused cross-platform regressions. Requires the compiled source checkout. ExternalHdl coverage collector absent; no complete Z80Tests class, optional Docker/VeloFormal or FPGA qualification."
+    },
+    {
+      "uid": "QUAL-FIXTURE-001",
+      "status": "verified_bounded",
+      "implementation": ["tests/check-generated-docs.py"],
+      "tests": [{"file": "tests/check-generated-docs.py", "method": "Legacy temporary names"}],
+      "evidence": ["docs/verification/integrated-qualification-2026-12-13.json"],
+      "limitations": "Versioned fixtures only; positive coverage and controlled tracked-name, source-hash and binary-hash rejection fixtures. No claim about ignored outputs or arbitrary generated HDL."
+    },
+    {
       "uid": "SCHED-AUTO-001",
       "status": "future",
       "implementation": [],

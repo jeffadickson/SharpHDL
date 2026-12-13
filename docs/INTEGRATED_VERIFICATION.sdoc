@@ -1,0 +1,28 @@
+[DOCUMENT]
+TITLE: Portable integrated verification
+
+[REQUIREMENT]
+UID: QUAL-ARTIFACT-001
+TITLE: Integration tests use this build outside the source checkout
+STATEMENT: >>>
+CLI and live-server integration tests shall locate the source checkout
+independently of the test output directory and execute the tool assemblies
+built as dependencies of that test build. Verification shall support separate
+Windows and native Linux artifact directories. Missing required external tools
+shall fail explicitly when their tier is selected.
+Hardware kernel method bodies used as compiler input shall retain their
+original instructions when coverage is collected around the integration tests.
+<<<
+
+[REQUIREMENT]
+UID: QUAL-FIXTURE-001
+TITLE: Generated-document guards qualify versioned fixtures
+STATEMENT: >>>
+The generated HDL/documentation guard shall inspect Git-tracked HDL fixtures.
+Ignored generated outputs from other runs shall not determine the qualification
+result. A tracked fixture containing prohibited legacy temporary names shall
+still be rejected.
+Declared C#, Verilog and PCF text-source hashes shall use LF line endings;
+packed bitstream hashes shall remain byte-exact. Changed source or binary
+content shall not be accepted as the recorded fixture.
+<<<

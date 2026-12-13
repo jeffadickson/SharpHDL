@@ -50,6 +50,7 @@ public sealed class StreamAndAxi4DafnyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Tier", "ExternalHdl")]
     public void Axi4BurstMaster_coalesces_writes_splits_4KiB_prefetches_snoops_and_passes_iverilog_yosys(bool compiled)
     {
         // Word depth 2048 spans 8192 bytes (2 x 4 KiB pages) so 0xFF4..0x100C crosses the 4 KiB boundary!

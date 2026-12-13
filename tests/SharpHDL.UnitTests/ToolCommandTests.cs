@@ -3,6 +3,7 @@ using Xunit;
 
 namespace SharpHDL.UnitTests;
 
+[Collection(ProcessIntegrationCollection.Name)]
 public sealed class ToolCommandTests
 {
     [FsCheck.Xunit.Property(MaxTest = 40, Replay = "1145655947,296144285")]
@@ -26,7 +27,8 @@ public sealed class ToolCommandTests
         string fixture = typeof(ToolFixtureMarker).Assembly.Location;
         var request = new ToolRunRequest(HdlToolRunner.FindExecutable("dotnet")!,
             ["exec", "--runtimeconfig", Path.Combine(AppContext.BaseDirectory, "SharpHDL.ToolFixture.runtimeconfig.json"), fixture, mode],
-            AppContext.BaseDirectory, output, 10000);
+            // Qualify the process outcome without imposing a cold-runtime startup benchmark.
+            AppContext.BaseDirectory, output, 60000);
         var result = await ToolCommandRegistry.InvokeAsync(ToolCommandRegistry.RunId, request);
         Assert.Equal(status, result.Status.ToString());
         Assert.Equal(exit, result.ExitCode);

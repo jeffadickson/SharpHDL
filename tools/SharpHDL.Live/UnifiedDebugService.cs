@@ -96,6 +96,12 @@ public sealed class UnifiedDebugService
             SelectTarget("pipeline", "interpreted");
     }
 
+    /// <summary>Hardware-input stream kernel for the live CIL pipeline demonstration.</summary>
+    /// <remarks>Coverage probes would add helper calls and change the instructions
+    /// being compiled into hardware, so the kernel body remains uninstrumented.</remarks>
+    /// <param name="input">The channel read by the hardware process.</param>
+    /// <param name="output">The channel receiving transformed payloads.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public static void CilPipelineKernel(HwStream<ushort> input, HwStream<ushort> output)
     {
         while (true)

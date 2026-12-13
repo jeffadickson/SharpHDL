@@ -1,4 +1,53 @@
-# SharpHDL handoff — continuation verified (2026-10-27)
+# SharpHDL handoff
+
+## Integrated checkout review — 2026-12-13
+
+Integrated commit 33adb9a merges remote 207d903 with local 76338c6. The local
+SCHED-AUTO-001 / SCHED-012 requirement is preserved as future. Standalone modulo
+scheduling, cross-state resource binding, and scalar-expression pipelines are
+implemented foundations. Integration through a normal compiler entry point
+with automatic alias/hazard discovery and the specified memory/resource/stall
+acceptance evidence remains open.
+
+The current source includes multi-clock RTL, canonical IR serialization and an
+RTL-to-Core bridge, X/Z simulation and width policies, a gate-level backend,
+Roslyn generators/analyzer, a unified debug service and CLI, and ten MCP
+registrations. See docs/COMMAND_COVERAGE.md for the reviewed surface inventory
+and docs/verification/integrated-qualification-2026-12-13.json for this run's
+actual results and exclusions.
+
+Use .NET 10 and separate Windows/Linux artifact directories. Ordinary builds,
+tests and documentation jobs use OS-managed memory and paging. Historical
+memory-cap instructions below are superseded. Mutation testing retains runaway
+monitoring. Keep GitHub Actions disabled. Historical push authorizations below
+do not apply to a new task.
+
+Fresh qualification: Windows managed 556/556; Linux native-enabled unit scope
+570/570; command tests 19/19 and documentation tests 4/4 on both platforms;
+external HDL tests 5/5 on Linux. Final startup regressions passed 7/7 on each
+platform after the broad runs. The unit filter excludes `Z80Tests`; Windows
+also excludes `Tier=ExternalHdl`. See the evidence JSON for exact scopes,
+coverage, retained initial failures, tool versions, artifacts and commands.
+
+The full documentation campaign timed out during StrictDoc HTML export; API
+compilation and Sphinx were not reached. Real JSON export and the production
+trace validator passed separately. Do not report a qualified complete site.
+Reuse the installed documentation venv, not the default global Python.
+
+Highest-value next tasks:
+1. Integrate automatic memory-aware HLS scheduling through the normal compiler
+   with independent alias, latency, stall and lowerer checks (SCHED-AUTO-001).
+2. Complete shared typed-command/MCP coverage for the newer CLI/live/debug APIs.
+3. Diagnose the full StrictDoc HTML export timeout and qualify the complete site.
+4. Add coverage collection to the dedicated external-HDL project and qualify
+   optional formal/container/board flows without enabling CI.
+5. Run and reconcile the excluded historical Z80Tests class as a separate,
+   retained full qualification campaign.
+
+The remaining sections are historical handoffs. Their test counts and
+implementation status describe their named revisions.
+
+## Historical continuation verified (2026-10-27)
 
 ## Current continuation: work packages 4–6
 

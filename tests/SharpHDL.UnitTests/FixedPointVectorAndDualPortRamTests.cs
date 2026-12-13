@@ -96,6 +96,7 @@ public sealed class FixedPointVectorAndDualPortRamTests
     [InlineData(FixedPointRounding.Truncate, FixedPointOverflow.Saturate)]
     [InlineData(FixedPointRounding.RoundHalfUp, FixedPointOverflow.Saturate)]
     [InlineData(FixedPointRounding.RoundHalfToEven, FixedPointOverflow.Saturate)]
+    [Trait("Tier", "ExternalHdl")]
     public void FixedPoint_matches_exact_oracle_across_RTL_GateNetlist_and_live_iverilog(
         FixedPointRounding rounding,
         FixedPointOverflow overflow)
@@ -185,6 +186,7 @@ public sealed class FixedPointVectorAndDualPortRamTests
     [InlineData(MemoryCollisionPolicy.ReadBeforeWrite)]
     [InlineData(MemoryCollisionPolicy.WriteFirst)]
     [InlineData(MemoryCollisionPolicy.NoChange)]
+    [Trait("Tier", "ExternalHdl")]
     public void TrueDualPortMemory_same_domain_collision_policies_match_iverilog_and_pass_yosys(
         MemoryCollisionPolicy policy)
     {

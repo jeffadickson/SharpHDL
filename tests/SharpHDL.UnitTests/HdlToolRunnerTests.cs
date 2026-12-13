@@ -5,6 +5,7 @@ using Xunit;
 namespace SharpHDL.UnitTests;
 
 /// <summary>Real subprocess tests for transport, bounded pipes, deadline and retained failures.</summary>
+[Collection(ProcessIntegrationCollection.Name)]
 public sealed class HdlToolRunnerTests
 {
     private static string DirectoryForRun()
@@ -87,8 +88,10 @@ public sealed class HdlToolRunnerTests
         string path=DirectoryForRun(), ready=Path.Combine(path,"ready.pid");
         try
         {
+            // This test qualifies the injected write fault, not CLR cold-start
+            // speed. Permit startup under the full suite before the first output.
             var result=await HdlToolRunner.RunCoreAsync(Dotnet,Arguments("sleep",ready),AppContext.BaseDirectory,
-                path,TimeSpan.FromSeconds(10),CancellationToken.None,4096,
+                path,TimeSpan.FromMinutes(1),CancellationToken.None,4096,
                 (_,_)=>ValueTask.FromException(new IOException("Injected evidence write failure.")));
             Assert.Equal("EvidenceIoFailure",result.Status.ToString());
             Assert.Contains("Injected evidence write failure",result.Error);

@@ -19,8 +19,8 @@ if (!(Test-Path -LiteralPath $venv -PathType Container)) { python -m venv $venv 
 $docsPython = Join-Path $venv 'Scripts/python.exe'
 & $docsPython -m pip install -r docs/requirements-engineering.txt
 if ($LASTEXITCODE) { throw 'Documentation dependencies failed' }
-$strictPython = (Get-Command python -ErrorAction Stop).Source
-# The existing StrictDoc 0.30.4 installation is separate from Sphinx's private venv.
+$strictPython = $docsPython
+# Select an environment that already has StrictDoc 0.30.4; it may be separate.
 & $strictPython -c 'import strictdoc; print(strictdoc.__file__)'
 $parent = Split-Path (Get-Location).Path -Parent
 if (!(Test-Path -LiteralPath $parent -PathType Container)) { throw 'Missing output parent' }
@@ -51,3 +51,23 @@ to requirement admission and repository-path validation. `bash tools/run-documen
 uses SharpFuzz 2.2.0 / AFL++, fixed seed 261026, native Linux output and retained
 malformed-input corpus findings. These checks do not establish complete document
 semantic correctness or automatically close product requirements.
+
+The 2026-12-13 integrated run exported and validated all requirements as JSON,
+but the combined HTML/JSON export exceeded the driver's ten-minute stage timeout.
+That run does not qualify a complete site build. See the integrated verification
+record for the retained failure and separate JSON/trace evidence. The installed
+`build/docs-venv` supplied both interpreters; the default global Python lacked
+StrictDoc. Verify the selected environment rather than assuming an installation.
+
+To validate a real JSON export independently of HTML rendering, use the existing
+DocBuilder assembly with the pinned SDK's F# Interactive:
+
+```powershell
+if (!(Test-Path -LiteralPath tests -PathType Container)) { throw 'Run from SharpHDL' }
+# Set these to existing artifacts from the current run.
+if (!(Test-Path -LiteralPath $catalogDll -PathType Leaf)) { throw 'Missing built DocBuilder DLL' }
+if (!(Test-Path -LiteralPath $strictDocIndex -PathType Leaf)) { throw 'Missing StrictDoc JSON index' }
+dotnet fsi "--reference:$catalogDll" --exec tests/check-requirements-export.fsx `
+    (Get-Location).Path $strictDocIndex
+if ($LASTEXITCODE) { throw 'Requirements trace validation failed' }
+```
