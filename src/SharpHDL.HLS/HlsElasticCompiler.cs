@@ -46,19 +46,28 @@ public static class HlsElasticCompiler
     /// </summary>
     public static HlsElasticPipeline Compile(HardwareGraph source,int inputNodeId,
         int outputNodeId,int stageBudget=4,HlsCostProfile? profile=null,
-        string prefix="hls")
+        string prefix="hls",bool balanceExpressions=false)
     {
         if(source==null)throw new ArgumentNullException(nameof(source));
         if(string.IsNullOrWhiteSpace(prefix) ||
             !System.Text.RegularExpressions.Regex.IsMatch(prefix,@"^[A-Za-z][A-Za-z0-9_]*$"))
             throw new ArgumentException("Invalid HDL prefix.",nameof(prefix));
         if(stageBudget<1)throw new ArgumentOutOfRangeException(nameof(stageBudget));
-        var byId=source.Nodes.ToDictionary(n=>n.Id);
-        if(!byId.TryGetValue(inputNodeId,out var token) ||
-           token.Operation!=HardwareOperation.Input)
+        var initialById=source.Nodes.ToDictionary(n=>n.Id);
+        if(!initialById.TryGetValue(inputNodeId,out var initialToken) ||
+           initialToken.Operation!=HardwareOperation.Input)
             throw new ArgumentException("Input must identify a Core IR input.",nameof(inputNodeId));
-        if(!byId.ContainsKey(outputNodeId))
+        if(!initialById.ContainsKey(outputNodeId))
             throw new ArgumentException("Unknown output node.",nameof(outputNodeId));
+        if(balanceExpressions)
+        {
+            var balanced=HlsExpressionOptimizer.BalanceGraph(source);
+            source=balanced.Graph;
+            inputNodeId=balanced.NodeMap[inputNodeId];
+            outputNodeId=balanced.NodeMap[outputNodeId];
+        }
+        var byId=source.Nodes.ToDictionary(n=>n.Id);
+        var token=byId[inputNodeId];
         var reachable=new HashSet<int>();
         void Visit(int id)
         {

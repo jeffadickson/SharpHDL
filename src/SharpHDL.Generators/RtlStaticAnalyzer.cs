@@ -13,6 +13,8 @@ namespace SharpHDL.Generators;
 ///   <item><c>SHDL101</c>: Cross-clock-domain assignment or signal mixing without an explicit CDC primitive.</item>
 ///   <item><c>SHDL102</c>: Silent bitwidth truncation when assigning a wider signal or constant to a narrower target.</item>
 ///   <item><c>SHDL103</c>: Multi-domain driver conflict (same <c>RtlSignal</c> driven in more than one domain).</item>
+///   <item><c>SHDL104</c>: Unchecked cross-domain escape hatch (<c>UnsafeCrossUnchecked&lt;TTarget&gt;</c>).</item>
+///   <item><c>SHDL105</c>: Invalid constant RTL signal, constant, or shape bitwidth (&lt; 1 or &gt; 4096).</item>
 /// </list>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -21,6 +23,8 @@ public sealed class RtlStaticAnalyzer : DiagnosticAnalyzer
     private const string ClockDomainAttrFullName = "SharpHDL.Core.Rtl.ClockDomainAttribute";
     private const string DomainAssignerFullName = "SharpHDL.Core.Rtl.DomainAssigner";
     private const string RtlSignalFullName = "SharpHDL.Core.Rtl.RtlSignal";
+    private const string ShapeFullName = "SharpHDL.Core.Rtl.Shape";
+    private const string ConstFullName = "SharpHDL.Core.Rtl.Const";
 
     public static readonly DiagnosticDescriptor CrossDomainMixingDiagnostic = new(
         id: "SHDL101",
@@ -46,11 +50,29 @@ public sealed class RtlStaticAnalyzer : DiagnosticAnalyzer
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor UntypedDomainEscapeDiagnostic = new(
+        id: "SHDL104",
+        title: "Unchecked cross-domain escape hatch",
+        messageFormat: "Calling UnsafeCrossUnchecked<{0}>() on '{1}' bypasses compile-time CDC domain safety; use CrossViaSynchronizer<{0}>() or explicitly suppress after CDC review",
+        category: "SharpHDL.Cdc",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidSignalWidthDiagnostic = new(
+        id: "SHDL105",
+        title: "Invalid RTL signal or shape bitwidth",
+        messageFormat: "RTL width {0} in '{1}' is outside the valid range 1..4096",
+        category: "SharpHDL.Width",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
             CrossDomainMixingDiagnostic,
             SilentWidthTruncationDiagnostic,
-            MultiDomainDriverDiagnostic);
+            MultiDomainDriverDiagnostic,
+            UntypedDomainEscapeDiagnostic,
+            InvalidSignalWidthDiagnostic);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -105,7 +127,58 @@ public sealed class RtlStaticAnalyzer : DiagnosticAnalyzer
         {
             if (model.GetSymbolInfo(invocation, context.CancellationToken).Symbol is not IMethodSymbol method)
                 continue;
-            if (method.ContainingType?.ToDisplayString() != DomainAssignerFullName)
+
+            string? containingNs = method.ContainingType?.ContainingNamespace?.ToDisplayString();
+            string? containingFull = method.ContainingType?.ToDisplayString();
+
+            // SHDL104: Unchecked phantom clock-domain escape hatch.
+            if (method.Name == "UnsafeCrossUnchecked" &&
+                method.ContainingType?.Name == "DomainSignal" &&
+                containingNs == "SharpHDL.Core.Rtl")
+            {
+                string targetTypeName = method.TypeArguments.FirstOrDefault()?.Name ?? "?";
+                string receiverText = invocation.Expression is MemberAccessExpressionSyntax escapeMa
+                    ? escapeMa.Expression.ToString()
+                    : invocation.Expression.ToString();
+                context.ReportDiagnostic(Diagnostic.Create(
+                    UntypedDomainEscapeDiagnostic,
+                    invocation.GetLocation(),
+                    targetTypeName,
+                    receiverText));
+            }
+
+            // SHDL105: Constant signal/shape/Const bitwidth outside 1..4096.
+            if (method.Name is "Unsigned" or "SignedOf")
+            {
+                ExpressionSyntax? widthExpr = null;
+                if ((containingFull == RtlSignalFullName ||
+                     containingFull == ShapeFullName ||
+                     (method.ContainingType?.Name == "DomainSignal" && containingNs == "SharpHDL.Core.Rtl")) &&
+                    invocation.ArgumentList.Arguments.Count >= 1)
+                {
+                    widthExpr = invocation.ArgumentList.Arguments[0].Expression;
+                }
+                else if (containingFull == ConstFullName &&
+                         invocation.ArgumentList.Arguments.Count >= 2)
+                {
+                    widthExpr = invocation.ArgumentList.Arguments[1].Expression;
+                }
+
+                if (widthExpr is not null)
+                {
+                    var widthConst = model.GetConstantValue(widthExpr, context.CancellationToken);
+                    if (widthConst.HasValue && widthConst.Value is int w && (w < 1 || w > 4096))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidSignalWidthDiagnostic,
+                            widthExpr.GetLocation(),
+                            w,
+                            invocation.ToString()));
+                    }
+                }
+            }
+
+            if (containingFull != DomainAssignerFullName)
                 continue;
             if (method.Name is not ("Assign" or "Drive" or "Next"))
                 continue;

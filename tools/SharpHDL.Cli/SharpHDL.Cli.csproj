@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>sharphdl</AssemblyName>
+    <AssemblyName>SharpHDL.Cli</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,5 +12,9 @@
     <ProjectReference Include="../../src/SharpHDL.RTL/SharpHDL.RTL.csproj" />
     <ProjectReference Include="../../src/SharpHDL.Simulation/SharpHDL.Simulation.csproj" />
     <ProjectReference Include="../../src/SharpHDL.Tooling/SharpHDL.Tooling.csproj" />
+    <ProjectReference Include="../../src/SharpHDL/SharpHDL.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../examples/TinyRisc/TinyRisc.cs" Link="TinyRisc.cs" />
   </ItemGroup>
 </Project>

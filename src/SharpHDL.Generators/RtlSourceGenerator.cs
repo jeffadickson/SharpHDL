@@ -303,6 +303,19 @@ public sealed class RtlSourceGenerator : IIncrementalGenerator
         }
         sb.AppendLine($"{inner}}});");
         sb.AppendLine();
+        int totalStructWidth = spec.Fields.Sum(f => f.Width);
+        sb.AppendLine($"{inner}public const int TotalWidth = {totalStructWidth};");
+        sb.AppendLine($"{inner}public static readonly (string Name, int Offset, int Width, bool Signed)[] FieldDescriptors = new (string Name, int Offset, int Width, bool Signed)[]");
+        sb.AppendLine($"{inner}{{");
+        int bitOffset = 0;
+        foreach (var f in spec.Fields)
+        {
+            string signedLit = f.Signed ? "true" : "false";
+            sb.AppendLine($"{inner}    (\"{f.Name}\", {bitOffset}, {f.Width}, {signedLit}),");
+            bitOffset += f.Width;
+        }
+        sb.AppendLine($"{inner}}};");
+        sb.AppendLine();
         sb.AppendLine($"{inner}public static Shape Shape => Layout.Shape;");
         sb.AppendLine($"{inner}public Value Raw {{ get; }}");
         sb.AppendLine($"{inner}private {spec.Type.Name}(Value raw) => Raw = raw;");
@@ -545,6 +558,16 @@ public sealed class RtlSourceGenerator : IIncrementalGenerator
         sb.AppendLine($"{inner}public const int PayloadWidth = {maxPayload};");
         sb.AppendLine($"{inner}public const int TotalWidth = {totalWidth};");
         sb.AppendLine($"{inner}public static Shape Shape => Shape.Unsigned(TotalWidth);");
+        sb.AppendLine();
+        sb.AppendLine($"{inner}public static readonly (string Name, int Tag, int PayloadWidth, bool Signed)[] VariantDescriptors = new (string Name, int Tag, int PayloadWidth, bool Signed)[]");
+        sb.AppendLine($"{inner}{{");
+        for (int i = 0; i < spec.Variants.Length; i++)
+        {
+            var v = spec.Variants[i];
+            string signedLit = v.Signed ? "true" : "false";
+            sb.AppendLine($"{inner}    (\"{v.Name}\", {i}, {v.PayloadWidth}, {signedLit}),");
+        }
+        sb.AppendLine($"{inner}}};");
         sb.AppendLine();
 
         sb.AppendLine($"{inner}public enum VariantTag");

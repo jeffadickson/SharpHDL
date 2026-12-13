@@ -73,7 +73,8 @@ public static class CilToRtlBridge
         int resultWidth,
         string domain = "sync",
         bool resetLess = true,
-        int minLatency = 0)
+        int minLatency = 0,
+        bool balanceExpressions = true)
     {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(inputWidths);
@@ -91,17 +92,24 @@ public static class CilToRtlBridge
             inputs.Add((name, w));
         }
 
-        int depth = ComputeOpDepth(expression.Body);
+        var scheduledBody = balanceExpressions
+            ? HlsExpressionOptimizer.BalanceExpression(expression.Body)
+            : expression.Body;
+        var scheduledLambda = ReferenceEquals(scheduledBody, expression.Body)
+            ? expression
+            : Expression.Lambda(expression.Type, scheduledBody, expression.Parameters);
+
+        int depth = ComputeOpDepth(scheduledBody);
         int latency = Math.Max(Math.Max(1, depth), minLatency);
-        var stageEdges = CollectScheduleEdges(expression.Body, latency);
+        var stageEdges = CollectScheduleEdges(scheduledBody, latency);
         bool valid = RetimingScheduleValidator.Validate(depth, latency, stageEdges);
         if (!valid)
             throw new InvalidOperationException("Internal retiming schedule invariant violation.");
 
-        var witness = new RetimingWitness(depth, latency, stageEdges, valid, expression.ToString());
+        var witness = new RetimingWitness(depth, latency, stageEdges, valid, scheduledLambda.ToString());
 
         var gold = new ExpressionReferenceComponent(expression, inputs, resultWidth, domain, resetLess);
-        var pipe = new PipelinedExpressionComponent(expression, inputs, resultWidth, latency, domain, resetLess);
+        var pipe = new PipelinedExpressionComponent(scheduledLambda, inputs, resultWidth, latency, domain, resetLess);
         var stream = new ElasticAcceleratorComponent(pipe, inputs, resultWidth, latency, domain);
 
         return new CilAcceleratorPair(gold, pipe, stream, latency, resultWidth, inputs, witness);

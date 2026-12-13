@@ -1,96 +1,465 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SharpHDL Pipeline Inspector</title>
+<title>SharpHDL Integrated Workbench</title>
 <style>
-:root{font:15px system-ui,Segoe UI,sans-serif;color-scheme:dark;background:#0d1422;color:#ecf2ff}
-*{box-sizing:border-box}body{max-width:1200px;margin:auto;padding:26px}h1{margin:0 0 4px;font-size:28px}p{color:#aebbd3}
-header,section{margin-bottom:18px}.panel{background:#172236;border:1px solid #31435c;border-radius:13px;padding:18px}button,.upload{background:#253a57;color:#e5f1ff;border:1px solid #536b89;padding:9px 13px;border-radius:8px;cursor:pointer;font:inherit}button:hover,.upload:hover{background:#35547a}button:disabled{opacity:.4}.controls{display:flex;flex-wrap:wrap;gap:9px;align-items:center}input[type=range]{width:min(380px,80vw)}.stagegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:18px 0}.stage{background:#101a2a;border:1px solid #536781;border-radius:12px;padding:20px 10px;text-align:center;min-height:115px}.occupied{border-color:#4dd5a3;background:#0c403c}.stalled{border-color:#fbbf63}.marker{font-size:24px}.statrow{display:flex;flex-wrap:wrap;gap:12px}.stat{min-width:140px;padding:12px;background:#101b2e;border-radius:9px}.stat strong{display:block;font-size:23px}small,.muted{color:#aebbd3}#nodes{width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;border-bottom:1px solid #334258}tr.active{background:#24466e}tbody tr{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0e182a;border-radius:8px;padding:13px}#error{color:#ffc1b5}.tag{background:#25435b;border-radius:18px;padding:4px 11px;font-size:12px}
+:root{font:14px system-ui,Segoe UI,sans-serif;color-scheme:dark;background:#0b111e;color:#ecf2ff}
+*{box-sizing:border-box}
+body{max-width:1280px;margin:auto;padding:22px}
+header,section{margin-bottom:16px}
+h1{margin:0 0 4px;font-size:26px}
+h2{margin:0 0 10px;font-size:17px;color:#cde0ff}
+p{color:#aebbd3;margin:6px 0}
+.panel{background:#152033;border:1px solid #2c3e58;border-radius:12px;padding:16px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.upload,select,input[type=text],input[type=number]{background:#20334f;color:#e5f1ff;border:1px solid #486284;padding:7px 11px;border-radius:7px;font:inherit}
+button,.upload{cursor:pointer}
+button:hover,.upload:hover{background:#2d486e}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:#145c4e;border-color:#4dd5a3}
+input[type=range]{width:min(360px,78vw)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tab{background:#111a2b;border:1px solid #2e425e;padding:8px 14px;border-radius:8px;cursor:pointer}
+.tab.active{background:#214369;border-color:#5bd7b0;font-weight:600}
+.tabpanel{display:none}.tabpanel.active{display:block}
+.stagegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:14px 0}
+.stage{background:#101a2a;border:1px solid #4c627e;border-radius:10px;padding:16px 8px;text-align:center}
+.occupied{border-color:#4dd5a3;background:#0c403c}
+.stalled{border-color:#fbbf63}
+.marker{font-size:22px}
+.statrow{display:flex;flex-wrap:wrap;gap:10px}
+.stat{min-width:130px;padding:10px;background:#0f192b;border-radius:8px}
+.stat strong{display:block;font-size:20px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #2a3a52}
+tr.active{background:#23446b}
+#nodes tbody tr{cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1626;border:1px solid #26364d;border-radius:8px;padding:11px;margin:8px 0;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+#error{color:#ff9e92;min-height:18px;margin-top:6px}
+.tag{background:#23415a;border-radius:16px;padding:4px 11px;font-size:12px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.split{grid-template-columns:1fr}}
+#svgHost svg{max-width:100%;height:auto;border-radius:8px;border:1px solid #2b3e58}
+#vcdHost{overflow-x:auto;background:#0c1422;border:1px solid #2b3e58;border-radius:8px;padding:8px}
+.uartBox{background:#09101a;border:1px solid #35584e;color:#7bf2c3;min-height:76px;padding:10px;border-radius:8px;font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap}
+ul.tree{list-style:none;padding-left:18px;margin:4px 0}
+small,.muted{color:#9eb0cc}
 </style></head><body>
-<header><h1>SharpHDL <span style="color:#5bd7b0">Pipeline Inspector</span></h1>
-<p>Clock-by-clock replay of <strong>recorded SharpHDL simulator signals</strong>. Dataflow topology comes from the scheduler; no synthetic token animation.</p></header>
-<section class="panel"><div class="controls">
-<button id="prev">◀ Previous</button><button id="next">Next edge ▶</button><button id="play">Play</button><button id="reset">First cycle</button>
-<label class="upload" for="file">Import trace JSON</label><input id="file" type="file" accept=".json,application/json" hidden>
-<span class="tag" id="source">No trace loaded</span></div>
-<div style="margin-top:15px"><label for="seek">Cycle <strong id="cycle">–</strong></label><input id="seek" type="range" min="0" max="0" value="0"></div>
-<div role="status" id="error"></div></section>
-<section class="panel"><h2>Live .NET simulator</h2><p>Connect through the localhost SharpHDL server to apply inputs and advance the actual circuit one rising edge. The recorded replay above remains available independently.</p>
-<div class="controls"><button id="liveConnect">Connect localhost</button><button id="liveReset">Reset live</button><label>Data <input id="liveData" type="number" min="0" max="65535" value="10" style="width:95px"></label><label><input id="liveValid" type="checkbox" checked> Input valid</label><label><input id="liveReady" type="checkbox" checked> Output ready</label><button id="liveStep">Step live clock</button><button id="liveBack" disabled>◀ Step back</button></div>
-<pre id="liveState">Not connected. Start: dotnet run --project tools/SharpHDL.Live</pre></section>
-<section class="panel"><h2>Handshake and stage occupancy</h2><div class="statrow" id="stats"></div><div id="stages" class="stagegrid"></div>
-<p class="muted">Stages show the actual sampled <code>StageValid</code> bits. A filled stage means occupied; the trace does not yet identify individual payload tokens.</p></section>
-<section class="panel"><h2>Dataflow operations</h2><p>Choose a node to inspect its operation and dependencies. Stage numbers represent abstract scheduling depth—not physical timing.</p>
-<table id="nodes"><thead><tr><th>Node</th><th>Stage</th><th>Operation</th><th>Width</th><th>Source hint</th></tr></thead><tbody></tbody></table>
-<h3>Selected operation</h3><pre id="detail">Select a node.</pre></section>
-<section class="panel"><h2>Trace provenance</h2><p id="provenance">To generate a real sample: <code>dotnet run --project tests/Tests.csproj -- --pipeline-browser</code>, then serve this directory.</p><p>All processing is local; imported files remain in your browser. This is an offline trace replay viewer, not a live hardware debugger or RTL simulator.</p></section>
+<header>
+  <h1>SharpHDL <span style="color:#5bd7b0">Integrated Workbench</span></h1>
+  <p>Unified offline trace replay + live debug workbench (<code>SharpHDL.Live</code>) covering elastic pipelines, CIL Portable PDB nodes, TinyRisc16 + UART, and Tang 20K RV32I SoC.</p>
+</header>
+
+<section class="panel">
+  <h2>1. Replay &amp; Offline Demo Controls</h2>
+  <div class="controls">
+    <button id="prev">◀ Previous</button>
+    <button id="next">Next edge ▶</button>
+    <button id="play">Play</button>
+    <button id="reset">First cycle</button>
+    <label class="upload" for="file">Import trace JSON</label><input id="file" type="file" accept=".json,application/json" hidden>
+    <select id="offlinePreset" aria-label="Offline demo preset">
+      <option value="pipeline">Offline demo: Elastic Pipeline</option>
+      <option value="tinyrisc">Offline demo: TinyRisc16 Hello World</option>
+    </select>
+    <button id="loadPreset">Load offline demo</button>
+    <span class="tag" id="source">Initializing</span>
+  </div>
+  <div style="margin-top:12px"><label for="seek">Cycle <strong id="cycle">–</strong></label> <input id="seek" type="range" min="0" max="0" value="0"></div>
+  <div role="status" id="error"></div>
+</section>
+
+<section class="panel">
+  <h2>2. Live Debugger Control Bar</h2>
+  <div class="controls">
+    <select id="liveTarget" aria-label="Debug target">
+      <option value="pipeline">Structural Pipeline</option>
+      <option value="cil-pipeline">CIL Portable PDB Pipeline</option>
+      <option value="tinyrisc">TinyRisc16 (ROM/RAM/UART)</option>
+      <option value="rv32">Tang 20K RV32I SoC</option>
+    </select>
+    <select id="liveBackend" aria-label="Simulation backend">
+      <option value="interpreted">Interpreted</option>
+      <option value="compiled">Compiled64 JIT</option>
+      <option value="fourstate">4-State (0/1/X/Z)</option>
+      <option value="gate">Gate-Level AIG</option>
+    </select>
+    <button id="liveConnect" class="primary">Connect localhost</button>
+    <button id="liveReset">Reset live</button>
+    <label>Data <input id="liveData" type="number" min="0" max="65535" value="10" style="width:84px"></label>
+    <label><input id="liveValid" type="checkbox" checked> Valid</label>
+    <label><input id="liveReady" type="checkbox" checked> Ready</label>
+    <button id="liveStep">Step</button>
+    <button id="liveBack" disabled>◀ Step back</button>
+    <button id="liveRun">Run to halt/BP</button>
+    <button id="btnVcd">Load/Refresh VCD</button>
+    <button id="btnSnapOut">Export Snapshot</button>
+    <label class="upload" for="snapFile">Import Snapshot</label><input id="snapFile" type="file" accept=".json,application/json" hidden>
+  </div>
+  <div id="liveBanner" class="muted" style="margin-top:8px">Not connected. Run: <code>dotnet run --project tools/SharpHDL.Live</code></div>
+</section>
+
+<div class="tabs" role="tablist">
+  <button class="tab active" data-tab="tabPipeline">Pipeline &amp; Stalls</button>
+  <button class="tab" data-tab="tabRegs">Registers, Watches &amp; UART</button>
+  <button class="tab" data-tab="tabMem">RAM Hex Editor</button>
+  <button class="tab" data-tab="tabVcd">Waveforms (VCD)</button>
+  <button class="tab" data-tab="tabHier">Hierarchy &amp; Schematic</button>
+</div>
+
+<section id="tabPipeline" class="panel tabpanel active">
+  <h2>Handshake &amp; Stage Occupancy</h2>
+  <div class="statrow" id="stats"></div>
+  <div id="stages" class="stagegrid"></div>
+  <div class="split">
+    <div>
+      <h2>Dataflow Operations</h2>
+      <table id="nodes"><thead><tr><th>Node</th><th>Stage</th><th>Operation</th><th>Width</th><th>Source</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div>
+      <h2>Selected Node &amp; Live State</h2>
+      <pre id="detail">Select a node.</pre>
+      <pre id="liveState">Live state will appear here once connected.</pre>
+    </div>
+  </div>
+  <p class="muted" id="provenance"></p>
+</section>
+
+<section id="tabRegs" class="panel tabpanel">
+  <div class="split">
+    <div>
+      <h2>Registers &amp; Signals</h2>
+      <div style="max-height:340px;overflow:auto">
+        <table id="regTable"><thead><tr><th>Signal / Reg</th><th>Value</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+    <div>
+      <h2>Watches, Breakpoints &amp; UART Terminal</h2>
+      <div class="controls" style="margin-bottom:8px">
+        <input id="watchInput" type="text" placeholder="Signal name (e.g. pc, r1)">
+        <button id="addWatchBtn">+ Watch</button>
+        <button id="addBpBtn">+ BP on cycle+5</button>
+        <button id="clearBpBtn">Clear BPs</button>
+      </div>
+      <div id="watchBox" class="muted" style="margin-bottom:8px">Watches: none</div>
+      <h3>UART TX Console</h3>
+      <div id="uartConsole" class="uartBox">(no UART output yet)</div>
+    </div>
+  </div>
+</section>
+
+<section id="tabMem" class="panel tabpanel">
+  <h2>Memory (RAM) Hex Editor</h2>
+  <div class="controls" style="margin-bottom:10px">
+    <input id="memName" type="text" placeholder="scratch or soc_sram" style="width:160px">
+    <label>Offset <input id="memOffset" type="number" min="0" value="0" style="width:80px"></label>
+    <button id="memRefresh">Refresh RAM</button>
+    <label>Addr <input id="pokeAddr" type="number" min="0" value="0" style="width:76px"></label>
+    <label>Value <input id="pokeVal" type="text" value="0xCAFE" style="width:110px"></label>
+    <button id="memPoke" class="primary">Write Word</button>
+  </div>
+  <table id="memTable"><thead><tr><th>Address</th><th>Hex</th><th>Decimal</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section id="tabVcd" class="panel tabpanel">
+  <h2>Digital Waveform Viewer (0 / 1 / X / Z)</h2>
+  <div class="controls" style="margin-bottom:8px">
+    <button id="vcdZoomIn">Zoom +</button>
+    <button id="vcdZoomOut">Zoom -</button>
+    <span id="vcdInfo" class="muted">No VCD trace loaded yet.</span>
+  </div>
+  <div id="vcdHost">Connect localhost or run an offline preset to inspect VCD traces.</div>
+</section>
+
+<section id="tabHier" class="panel tabpanel">
+  <h2>Structural Hierarchy &amp; SVG Schematic</h2>
+  <div class="controls" style="margin-bottom:8px"><button id="refreshSchemaBtn">Refresh Schematic &amp; Hierarchy</button></div>
+  <div class="split">
+    <div><h3>Module Hierarchy</h3><div id="hierHost" class="muted">Connect localhost to browse module hierarchy.</div></div>
+    <div><h3>SVG Diagram</h3><div id="svgHost" class="muted">SVG diagram will render here.</div></div>
+  </div>
+</section>
+
 <script>
 "use strict";
-let trace=null,index=0,selected=null,playing=null;
 const $=id=>document.getElementById(id);
 const txt=(e,t)=>{e.textContent=String(t)};
+
+// Built-in offline traces so the workbench works 100% standalone with file://
+const OFFLINE_PRESETS = {
+  pipeline: {
+    SchemaVersion: 1,
+    Observation: "pre-edge",
+    Graph: {
+      Latency: 2,
+      InitiationInterval: 1,
+      PayloadRegisterBits: 32,
+      Nodes: [
+        { Id: 1, Stage: 0, LogicLevel: 0, Width: 16, Operation: "Input", Name: "input_data" },
+        { Id: 2, Stage: 1, LogicLevel: 1, Width: 16, Operation: "Add", Name: "bias (+3)", SourceFile: "UnifiedDebugService.cs", SourceLine: 68 },
+        { Id: 3, Stage: 2, LogicLevel: 2, Width: 16, Operation: "Multiply", Name: "gain (*5)", SourceFile: "UnifiedDebugService.cs", SourceLine: 69 }
+      ],
+      Edges: [
+        { SourceId: 1, TargetId: 2, OperandIndex: 0 },
+        { SourceId: 2, TargetId: 3, OperandIndex: 0 }
+      ]
+    },
+    Samples: [
+      { Cycle: 0, InputValid: true, InputReady: true, OutputValid: false, OutputReady: true, InputAccepted: true, OutputAccepted: false, InputStalled: false, OutputStalled: false, StageOccupied: [false, false], StageTokenIds: [null, null], OutputData: "0" },
+      { Cycle: 1, InputValid: true, InputReady: true, OutputValid: false, OutputReady: true, InputAccepted: true, OutputAccepted: false, InputStalled: false, OutputStalled: false, StageOccupied: [true, false], StageTokenIds: [1, null], OutputData: "0" },
+      { Cycle: 2, InputValid: false, InputReady: false, OutputValid: true, OutputReady: false, InputAccepted: false, OutputAccepted: false, InputStalled: false, OutputStalled: true, StageOccupied: [true, true], StageTokenIds: [2, 1], OutputData: "65" },
+      { Cycle: 3, InputValid: false, InputReady: true, OutputValid: true, OutputReady: true, InputAccepted: false, OutputAccepted: true, InputStalled: false, OutputStalled: false, StageOccupied: [false, true], StageTokenIds: [null, 2], OutputData: "115" }
+    ]
+  },
+  tinyrisc: {
+    SchemaVersion: 1,
+    Observation: "pre-edge",
+    Graph: {
+      Latency: 3,
+      InitiationInterval: 1,
+      PayloadRegisterBits: 48,
+      Nodes: [
+        { Id: 1, Stage: 1, LogicLevel: 1, Width: 16, Operation: "Fetch", Name: "pc_rom[pc]", SourceFile: "TinyRisc.cs", SourceLine: 95 },
+        { Id: 2, Stage: 2, LogicLevel: 2, Width: 16, Operation: "Execute", Name: "alu / scratch_ram", SourceFile: "TinyRisc.cs", SourceLine: 44 },
+        { Id: 3, Stage: 3, LogicLevel: 2, Width: 8, Operation: "MMIO_TX", Name: "0xFF02 Hello, world!\\r\\n", SourceFile: "TinyRisc.cs", SourceLine: 52 }
+      ],
+      Edges: [
+        { SourceId: 1, TargetId: 2, OperandIndex: 0 },
+        { SourceId: 2, TargetId: 3, OperandIndex: 0 }
+      ]
+    },
+    Samples: [
+      { Cycle: 0, InputValid: true, InputReady: true, OutputValid: false, OutputReady: true, InputAccepted: true, OutputAccepted: false, InputStalled: false, OutputStalled: false, StageOccupied: [true, false, false], StageTokenIds: [1, null, null], OutputData: "0x48 'H'" },
+      { Cycle: 3, InputValid: true, InputReady: true, OutputValid: true, OutputReady: true, InputAccepted: true, OutputAccepted: true, InputStalled: false, OutputStalled: false, StageOccupied: [true, true, true], StageTokenIds: [2, 1, 1], OutputData: "Hello" },
+      { Cycle: 99, InputValid: false, InputReady: false, OutputValid: true, OutputReady: true, InputAccepted: false, OutputAccepted: true, InputStalled: false, OutputStalled: false, StageOccupied: [false, false, true], StageTokenIds: [null, null, 15], OutputData: "Hello, world!\\r\\n (HALT)" }
+    ]
+  }
+};
+
+let trace=null,index=0,selected=null,playing=null,vcdZoom=24,lastLiveState=null;
+
+for (const btn of document.querySelectorAll(".tab")) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll(".tab")) b.classList.remove("active");
+    for (const p of document.querySelectorAll(".tabpanel")) p.classList.remove("active");
+    btn.classList.add("active");
+    $(btn.dataset.tab).classList.add("active");
+  };
+}
+
 function stop(){if(playing){clearInterval(playing);playing=null}txt($("play"),"Play")}
 function validate(j){
- if(j.SchemaVersion!==1||j.Observation!=="pre-edge"||!j.Graph||!Array.isArray(j.Graph.Nodes)||!Array.isArray(j.Graph.Edges)||!Array.isArray(j.Samples))throw Error("Expected SharpHDL pre-edge schema version 1");
- const stages=j.Graph.Latency;
- if(!Number.isInteger(stages)||stages<1||stages>256)throw Error("Invalid pipeline latency");
- if(j.Samples.some((s,i)=>!Number.isSafeInteger(s.Cycle)||(i>0&&s.Cycle<=j.Samples[i-1].Cycle)||!Array.isArray(s.StageOccupied)||s.StageOccupied.length!==stages))throw Error("Invalid stage samples or cycle order");
- const ids=new Set(j.Graph.Nodes.map(n=>n.Id));
- if(ids.size!==j.Graph.Nodes.length||j.Graph.Edges.some(e=>!ids.has(e.SourceId)||!ids.has(e.TargetId)))throw Error("Invalid dataflow graph");
+  if(j.SchemaVersion!==1||j.Observation!=="pre-edge"||!j.Graph||!Array.isArray(j.Graph.Nodes)||!Array.isArray(j.Graph.Edges)||!Array.isArray(j.Samples))throw Error("Expected SharpHDL pre-edge schema version 1");
+  const stages=j.Graph.Latency;
+  if(!Number.isInteger(stages)||stages<1||stages>256)throw Error("Invalid pipeline latency");
+  if(j.Samples.some((s,i)=>!Number.isSafeInteger(s.Cycle)||(i>0&&s.Cycle<=j.Samples[i-1].Cycle)||!Array.isArray(s.StageOccupied)||s.StageOccupied.length!==stages))throw Error("Invalid stage samples or cycle order");
+  const ids=new Set(j.Graph.Nodes.map(n=>n.Id));
+  if(ids.size!==j.Graph.Nodes.length||j.Graph.Edges.some(e=>!ids.has(e.SourceId)||!ids.has(e.TargetId)))throw Error("Invalid dataflow graph");
 }
 function load(j,source){
- validate(j);stop();trace=j;index=0;selected=null;
- $("seek").max=Math.max(j.Samples.length-1,0);txt($("source"),source);
- txt($("provenance"),source+" · "+j.Samples.length+" sampled edges · "+j.Graph.Nodes.length+" DAG nodes · "+j.Graph.Edges.length+" connections");
- const body=$("nodes").querySelector("tbody");body.replaceChildren();
- for(const n of j.Graph.Nodes){
-   const tr=document.createElement("tr");tr.dataset.id=n.Id;
-   for(const val of [n.Id,n.Stage,n.Operation,n.Width,n.Name]){const td=document.createElement("td");txt(td,val);tr.append(td)}
-   tr.onclick=()=>choose(n.Id);body.append(tr);
- }
- render(); if(j.Graph.Nodes.length)choose(j.Graph.Nodes[j.Graph.Nodes.length-1].Id);
+  validate(j);stop();trace=j;index=0;selected=null;
+  $("seek").max=Math.max(j.Samples.length-1,0);txt($("source"),source);
+  txt($("provenance"),source+" · "+j.Samples.length+" sampled edges · "+j.Graph.Nodes.length+" DAG nodes · "+j.Graph.Edges.length+" connections");
+  const body=$("nodes").querySelector("tbody");body.replaceChildren();
+  for(const n of j.Graph.Nodes){
+    const tr=document.createElement("tr");tr.dataset.id=n.Id;
+    const srcHint = n.SourceFile ? (n.SourceFile.split(/[\\/]/).pop()+":"+(n.SourceLine||"")) : (n.IlOffset!=null ? "IL_"+n.IlOffset.toString(16) : "");
+    for(const val of [n.Id,n.Stage,n.Operation,n.Width,srcHint || n.Name]){const td=document.createElement("td");txt(td,val);tr.append(td)}
+    tr.onclick=()=>choose(n.Id);body.append(tr);
+  }
+  render(); if(j.Graph.Nodes.length)choose(j.Graph.Nodes[j.Graph.Nodes.length-1].Id);
 }
 function choose(id){
- selected=id;
- for(const tr of $("nodes").querySelectorAll("tbody tr"))tr.classList.toggle("active",Number(tr.dataset.id)===id);
- const n=trace.Graph.Nodes.find(n=>n.Id===id);
- const deps=trace.Graph.Edges.filter(e=>e.TargetId===id).map(e=>"operand "+e.OperandIndex+" from node "+e.SourceId);
- txt($("detail"),JSON.stringify({id:n.Id,stage:n.Stage,level:n.LogicLevel,width:n.Width,operation:n.Operation,sourceHint:n.Name,dependencies:deps},null,2));
+  selected=id;
+  for(const tr of $("nodes").querySelectorAll("tbody tr"))tr.classList.toggle("active",Number(tr.dataset.id)===id);
+  const n=trace.Graph.Nodes.find(n=>n.Id===id);
+  const deps=trace.Graph.Edges.filter(e=>e.TargetId===id).map(e=>"operand "+e.OperandIndex+" from node "+e.SourceId);
+  txt($("detail"),JSON.stringify({id:n.Id,stage:n.Stage,level:n.LogicLevel,width:n.Width,operation:n.Operation,sourceFile:n.SourceFile||null,sourceLine:n.SourceLine||null,dependencies:deps},null,2));
 }
 function stat(label,value){const el=document.createElement("div");el.className="stat";const strong=document.createElement("strong");txt(strong,value);const small=document.createElement("small");txt(small,label);el.append(strong,small);return el}
 function render(){
- const available=trace&&trace.Samples.length;for(const id of ["prev","next","play","reset"])$(id).disabled=!available;
- $("prev").disabled=!available||index===0;$("next").disabled=!available||index===trace.Samples.length-1;
- $("seek").value=index;$("seek").disabled=!available;txt($("error"),"");
- if(!available){txt($("cycle"),"–");$("stats").replaceChildren();$("stages").replaceChildren();return}
- const s=trace.Samples[index];txt($("cycle"),s.Cycle);
- $("stats").replaceChildren(stat("Input handshake",s.InputAccepted?"Accepted":s.InputStalled?"Stalled":"Idle"),stat("Output handshake",s.OutputAccepted?"Accepted":s.OutputStalled?"Stalled":"Idle"),stat("Input valid / ready",Number(s.InputValid)+" / "+Number(s.InputReady)),stat("Output valid / ready",Number(s.OutputValid)+" / "+Number(s.OutputReady)));
- const grid=$("stages");grid.replaceChildren();
- s.StageOccupied.forEach((v,i)=>{const div=document.createElement("div");div.className="stage"+(v?" occupied":"")+(v&&s.OutputStalled?" stalled":"");const mark=document.createElement("div");mark.className="marker";txt(mark,v?"●":"○");const label=document.createElement("div");txt(label,"Stage "+(i+1));const state=document.createElement("small");txt(state,v?"Occupied":"Empty");div.append(mark,label,state);grid.append(div)});
+  const available=trace&&trace.Samples.length;for(const id of ["prev","next","play","reset"])$(id).disabled=!available;
+  $("prev").disabled=!available||index===0;$("next").disabled=!available||index===trace.Samples.length-1;
+  $("seek").value=index;$("seek").disabled=!available;txt($("error"),"");
+  if(!available){txt($("cycle"),"–");$("stats").replaceChildren();$("stages").replaceChildren();return}
+  const s=trace.Samples[index];txt($("cycle"),s.Cycle);
+  $("stats").replaceChildren(stat("Input handshake",s.InputAccepted?"Accepted":s.InputStalled?"Stalled":"Idle"),stat("Output handshake",s.OutputAccepted?"Accepted":s.OutputStalled?"Stalled":"Idle"),stat("Input valid / ready",Number(s.InputValid)+" / "+Number(s.InputReady)),stat("Output valid / ready",Number(s.OutputValid)+" / "+Number(s.OutputReady)));
+  const grid=$("stages");grid.replaceChildren();
+  s.StageOccupied.forEach((v,i)=>{
+    const div=document.createElement("div");div.className="stage"+(v?" occupied":"")+(v&&s.OutputStalled?" stalled":"");
+    const mark=document.createElement("div");mark.className="marker";txt(mark,v?"●":"○");
+    const label=document.createElement("div");txt(label,"Stage "+(i+1));
+    const tok=Array.isArray(s.StageTokenIds)&&s.StageTokenIds[i]!=null?" #"+s.StageTokenIds[i]:"";
+    const st=document.createElement("small");txt(st,(v?"Occupied":"Empty")+tok);
+    div.append(mark,label,st);grid.append(div);
+  });
 }
+
 $("prev").onclick=()=>{stop();index=Math.max(0,index-1);render()};
 $("next").onclick=()=>{stop();index=Math.min(trace.Samples.length-1,index+1);render()};
 $("reset").onclick=()=>{stop();index=0;render()};
 $("play").onclick=()=>{if(playing){stop();return}if(!trace?.Samples.length)return;txt($("play"),"Pause");playing=setInterval(()=>{if(index===trace.Samples.length-1){stop();return}index++;render()},450)};
 $("seek").oninput=e=>{stop();index=Number(e.target.value);render()};
 $("file").onchange=async e=>{try{const file=e.target.files[0];if(file)load(JSON.parse(await file.text()),file.name)}catch(err){txt($("error"),err.message)}};
-const liveText=$("liveState");
-async function liveRequest(path,body){
- const resp=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
- if(!resp.ok)throw Error("Live API "+resp.status+": "+await resp.text());
- return resp.json();
+$("loadPreset").onclick=()=>{const k=$("offlinePreset").value;load(OFFLINE_PRESETS[k],"Offline "+k)};
+
+async function liveRequest(path,body,methodOverride){
+  const isForm = typeof body === "string";
+  const resp=await fetch(path,{method:methodOverride||(body?"POST":"GET"),headers:isForm?{"Content-Type":"application/json"}:{"Content-Type":"application/json"},body:body?(isForm?body:JSON.stringify(body)):undefined});
+  if(!resp.ok)throw Error("Live API "+resp.status+": "+await resp.text());
+  return resp.headers.get("content-type")?.includes("json")?resp.json():resp.text();
 }
-function liveShow(data){
- const state=data.state||data;
- $("liveBack").disabled=!state.canStepBack;
- txt(liveText,JSON.stringify({cycle:state.cycle,stageOccupied:state.stageOccupied,
-  inputReady:state.inputReady,outputValid:state.outputValid,
-  outputData:state.outputData,stageTokenIds:state.stageTokenIds,acceptedTokenIds:state.pendingTokens,
-  rewindDepth:state.rewindDepth,transfer:data.transfer||null},null,2));
+
+function updateLiveUi(data){
+  const state=data.state||data;
+  lastLiveState=state;
+  $("liveBack").disabled=!state.canStepBack;
+  txt($("liveBanner"),`Connected · target=${state.target||"pipeline"} (${state.backend||"interpreted"}) · cycle=${state.cycle} · halted=${Boolean(state.halted)} · uart=${(state.uartBytes||[]).length}B`);
+  txt($("liveState"),JSON.stringify({
+    target:state.target,backend:state.backend,cycle:state.cycle,pc:state.pc,halted:state.halted,
+    stageOccupied:state.stageOccupied,stageTokenIds:state.stageTokenIds,pendingTokens:state.pendingTokens,
+    outputData:state.outputData,rewindDepth:state.rewindDepth,transfer:data.transfer||null
+  },null,2));
+
+  // Sync live graph into table if present
+  if(state.graph&&Array.isArray(state.graph.nodes)&&Array.isArray(state.stageOccupied)){
+    const liveTrace={
+      SchemaVersion:1,Observation:"pre-edge",
+      Graph:{Latency:state.stageOccupied.length||1,InitiationInterval:1,PayloadRegisterBits:32,
+        Nodes:state.graph.nodes.map(n=>({Id:n.id,Stage:n.stage,LogicLevel:n.logicLevel,Width:n.width,Operation:n.operation,Name:n.name,SourceFile:n.sourceFile,SourceLine:n.sourceLine,IlOffset:n.ilOffset})),
+        Edges:(state.graph.edges||[]).map(e=>({SourceId:e.sourceId,TargetId:e.targetId,OperandIndex:e.operandIndex}))},
+      Samples:[{Cycle:state.cycle||0,InputValid:true,InputReady:Boolean(state.inputReady),OutputValid:Boolean(state.outputValid),OutputReady:true,InputAccepted:Boolean(state.inputAccepted),OutputAccepted:Boolean(state.outputAccepted),InputStalled:Boolean(state.inputStalled),OutputStalled:Boolean(state.outputStalled),StageOccupied:state.stageOccupied,StageTokenIds:state.stageTokenIds,OutputData:String(state.outputData||"0")}]
+    };
+    load(liveTrace,"Live: "+(state.target||"pipeline"));
+  }
+
+  // Registers table
+  const rt=$("regTable").querySelector("tbody");rt.replaceChildren();
+  for(const [k,v] of Object.entries(state.registers||{})){
+    const tr=document.createElement("tr");
+    const td1=document.createElement("td"),td2=document.createElement("td");
+    txt(td1,k);txt(td2,v);tr.append(td1,td2);rt.append(tr);
+  }
+  const wEntries=Object.entries(state.watches||{});
+  txt($("watchBox"),wEntries.length?("Watches: "+wEntries.map(([k,v])=>`${k}=${v}`).join(" | ")):"Watches: none");
+  txt($("uartConsole"),state.uartText ? state.uartText : "(no UART output yet)");
 }
-$("liveConnect").onclick=async()=>{try{liveShow(await liveRequest("/api/state"))}catch(e){txt(liveText,e.message+" — open this page at http://127.0.0.1:8093/")}};
-$("liveReset").onclick=async()=>{try{liveShow(await liveRequest("/api/reset",{}))}catch(e){txt(liveText,e.message)}};
-$("liveStep").onclick=async()=>{try{liveShow(await liveRequest("/api/step",{valid:$("liveValid").checked,data:Number($("liveData").value),ready:$("liveReady").checked}))}catch(e){txt(liveText,e.message)}};
-$("liveBack").onclick=async()=>{try{liveShow(await liveRequest("/api/stepBack",{}))}catch(e){txt(liveText,e.message)}};
-fetch("trace.json").then(r=>{if(!r.ok)throw Error("No generated trace.json");return r.json()}).then(j=>load(j,"Generated SharpHDL trace")).catch(()=>txt($("error"),"Generate trace.json using the command below, or import a recorded trace JSON."));
+
+$("liveTarget").onchange=async()=>{
+  try{updateLiveUi(await liveRequest("/api/target",{target:$("liveTarget").value,backend:$("liveBackend").value}));await refreshAuxiliary();}catch(e){txt($("liveBanner"),e.message)}
+};
+$("liveBackend").onchange=async()=>{
+  if($("liveTarget").value!=="rv32")return;
+  try{updateLiveUi(await liveRequest("/api/target",{target:"rv32",backend:$("liveBackend").value}));await refreshAuxiliary();}catch(e){txt($("liveBanner"),e.message)}
+};
+$("liveConnect").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/target",{target:$("liveTarget").value,backend:$("liveBackend").value}));await refreshAuxiliary();}catch(e){txt($("liveBanner"),e.message+" — start tools/SharpHDL.Live")}};
+$("liveReset").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/reset",{}));await refreshAuxiliary();}catch(e){txt($("liveBanner"),e.message)}};
+$("liveStep").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/step",{valid:$("liveValid").checked,data:Number($("liveData").value),ready:$("liveReady").checked}));}catch(e){txt($("liveBanner"),e.message)}};
+$("liveBack").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/stepBack",{}));}catch(e){txt($("liveBanner"),e.message)}};
+$("liveRun").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/run?maxCycles=5000",{}));await refreshAuxiliary();}catch(e){txt($("liveBanner"),e.message)}};
+
+$("addWatchBtn").onclick=async()=>{
+  const n=$("watchInput").value.trim();if(!n)return;
+  try{updateLiveUi(await liveRequest("/api/watches",{name:n}));$("watchInput").value="";}catch(e){txt($("liveBanner"),e.message)}
+};
+$("addBpBtn").onclick=async()=>{
+  const cyc=(lastLiveState?.cycle||0)+5;
+  try{updateLiveUi(await liveRequest("/api/breakpoints",{name:"cycle_"+cyc,kind:"CycleAtOrAfter",value:cyc}));}catch(e){txt($("liveBanner"),e.message)}
+};
+$("clearBpBtn").onclick=async()=>{try{updateLiveUi(await liveRequest("/api/breakpoints",null,"DELETE"));}catch(e){txt($("liveBanner"),e.message)}};
+
+async function refreshMemory(){
+  try{
+    const m=await liveRequest(`/api/memory?name=${encodeURIComponent($("memName").value)}&offset=${Number($("memOffset").value)||0}&count=32`);
+    const tb=$("memTable").querySelector("tbody");tb.replaceChildren();
+    (m.wordsHex||[]).forEach((hx,i)=>{
+      const addr=(m.offset||0)+i,tr=document.createElement("tr");
+      const a=document.createElement("td"),b=document.createElement("td"),c=document.createElement("td");
+      txt(a,"0x"+addr.toString(16).toUpperCase().padStart(2,"0"));txt(b,hx);txt(c,parseInt(hx,16));
+      tr.append(a,b,c);tb.append(tr);
+    });
+  }catch(e){/* optional on pipeline targets */}
+}
+$("memRefresh").onclick=refreshMemory;
+$("memPoke").onclick=async()=>{
+  try{
+    updateLiveUi(await liveRequest("/api/memory",{name:$("memName").value||null,address:Number($("pokeAddr").value)||0,value:$("pokeVal").value.trim()}));
+    await refreshMemory();
+  }catch(e){txt($("liveBanner"),e.message)}
+};
+
+function parseAndRenderVcd(text){
+  if(!text||!text.trim()){txt($("vcdInfo"),"Empty VCD trace.");return;}
+  const vars=new Map(),samples=[],vals=new Map();let curTime=0,inDefs=true;
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();if(!line)continue;
+    if(inDefs){
+      const m=/^\$var\s+\w+\s+(\d+)\s+(\S+)\s+(\S+)\s+\$end/.exec(line);
+      if(m)vars.set(m[2],{id:m[2],width:Number(m[1]),name:m[3]});
+      if(line.includes("$enddefinitions"))inDefs=false;
+      continue;
+    }
+    if(line.startsWith("#")){curTime=Number(line.slice(1));continue;}
+    if(line.startsWith("$"))continue;
+    if(/^[01xXzZ]/.test(line)){vals.set(line.slice(1).trim(),line[0].toLowerCase());}
+    else if(line.startsWith("b")){const sp=line.slice(1).trim().split(/\s+/);if(sp.length>=2)vals.set(sp[1],sp[0].toLowerCase());}
+    samples.push({t:curTime,snap:new Map(vals)});
+  }
+  const byTime=new Map();for(const s of samples)byTime.set(s.t,s.snap);
+  const times=[...byTime.keys()].sort((a,b)=>a-b);
+  const varList=[...vars.values()].slice(0,16);
+  txt($("vcdInfo"),`${varList.length} signals · ${times.length} timestamps`);
+  const ns="http://www.w3.org/2000/svg",rowH=28,leftW=140,w=Math.max(460,leftW+times.length*vcdZoom+40),h=Math.max(80,varList.length*rowH+24);
+  const svg=document.createElementNS(ns,"svg");svg.setAttribute("width",w);svg.setAttribute("height",h);
+  varList.forEach((v,idx)=>{
+    const y=14+idx*rowH;
+    const lbl=document.createElementNS(ns,"text");lbl.setAttribute("x",6);lbl.setAttribute("y",y+16);lbl.setAttribute("fill","#cfe1ff");lbl.setAttribute("font-size","12");lbl.textContent=`${v.name}[${v.width}]`;svg.append(lbl);
+    times.forEach((t,ti)=>{
+      const val=(byTime.get(t)?.get(v.id))||"x",x=leftW+ti*vcdZoom;
+      const hasX=val.includes("x"),hasZ=val.includes("z");
+      const color=hasX?"#ff6b6b":hasZ?"#fbbf63":(val==="1"?"#4dd5a3":"#5d9cec");
+      const rect=document.createElementNS(ns,"rect");rect.setAttribute("x",x);rect.setAttribute("y",y+3);rect.setAttribute("width",Math.max(4,vcdZoom-2));rect.setAttribute("height",18);rect.setAttribute("rx",3);rect.setAttribute("fill","#16243a");rect.setAttribute("stroke",color);svg.append(rect);
+      const tEl=document.createElementNS(ns,"text");tEl.setAttribute("x",x+3);tEl.setAttribute("y",y+15);tEl.setAttribute("fill",color);tEl.setAttribute("font-size","10");tEl.textContent=val.length>6?val.slice(-4):val;svg.append(tEl);
+    });
+  });
+  $("vcdHost").replaceChildren(svg);
+}
+$("btnVcd").onclick=async()=>{try{parseAndRenderVcd(await liveRequest("/api/vcd"));}catch(e){txt($("vcdInfo"),e.message)}};
+$("vcdZoomIn").onclick=()=>{vcdZoom=Math.min(80,vcdZoom+8);$("btnVcd").click();};
+$("vcdZoomOut").onclick=()=>{vcdZoom=Math.max(12,vcdZoom-8);$("btnVcd").click();};
+
+function renderHierNode(node){
+  const li=document.createElement("li");
+  txt(li,`${node.instanceName} (${node.moduleName}) — ${(node.signals||[]).length} sigs, ${(node.memories||[]).length} mems`);
+  if(Array.isArray(node.children)&&node.children.length){
+    const ul=document.createElement("ul");ul.className="tree";
+    node.children.forEach(c=>ul.append(renderHierNode(c)));
+    li.append(ul);
+  }
+  return li;
+}
+async function refreshAuxiliary(){
+  await refreshMemory();
+  try{
+    parseAndRenderVcd(await liveRequest("/api/vcd"));
+    const hier=await liveRequest("/api/hierarchy");
+    const ul=document.createElement("ul");ul.className="tree";ul.append(renderHierNode(hier));
+    $("hierHost").replaceChildren(ul);
+    $("svgHost").innerHTML=await liveRequest("/api/schematic");
+  }catch(_){}
+}
+$("refreshSchemaBtn").onclick=refreshAuxiliary;
+
+$("btnSnapOut").onclick=async()=>{
+  try{
+    const txtSnap=await liveRequest("/api/snapshot");
+    const blob=new Blob([typeof txtSnap==="string"?txtSnap:JSON.stringify(txtSnap,null,2)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`sharphdl-${$("liveTarget").value}-snapshot.json`;a.click();
+  }catch(e){txt($("liveBanner"),e.message)}
+};
+$("snapFile").onchange=async e=>{
+  try{const f=e.target.files[0];if(!f)return;updateLiveUi(await liveRequest("/api/snapshot",await f.text(),"POST"));await refreshAuxiliary();}catch(err){txt($("liveBanner"),err.message)}
+};
+
+fetch("trace.json").then(r=>{if(!r.ok)throw Error("No trace.json");return r.json()}).then(j=>load(j,"Generated SharpHDL trace")).catch(()=>load(OFFLINE_PRESETS.pipeline,"Offline pipeline demo"));
 render();
 </script></body></html>

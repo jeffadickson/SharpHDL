@@ -19,6 +19,7 @@ class SharpHDLAdapter {
     this.base = 'http://127.0.0.1:8093';
     this.running=false;
     this.cancelled=false;
+    this.sourceBreakpoints=[];
     adapters.add(this);
   }
   send(message) { this.emitter.fire({seq:this.sequence++,...message}); }
@@ -30,29 +31,112 @@ class SharpHDLAdapter {
     if(!r.ok) throw new Error('SharpHDL API '+r.status+': '+await r.text());
     return r.json();
   }
+  getGraphNodes() {
+    const g = this.state?.graph;
+    return (g?.Nodes || g?.nodes || []);
+  }
   async handleMessage(req) {
     try {
       switch(req.command) {
         case 'initialize':
-          this.response(req,{supportsConfigurationDoneRequest:true,supportsEvaluateForHovers:false,supportsSetVariable:false,supportsStepBack:true});
+          this.response(req,{
+            supportsConfigurationDoneRequest:true,
+            supportsEvaluateForHovers:true,
+            supportsSetVariable:false,
+            supportsStepBack:true
+          });
           this.event('initialized'); break;
         case 'launch':
+          if (req.arguments?.baseUrl) this.base = String(req.arguments.baseUrl).replace(/\/+$/,'');
+          if (req.arguments?.target) {
+            await this.api('/api/target','POST',{target:req.arguments.target,backend:req.arguments.backend||'interpreted'});
+          }
           this.state=await this.api('/api/state');
           this.response(req);
           this.event('stopped',{reason:'entry',threadId:1,allThreadsStopped:true});break;
         case 'configurationDone': this.response(req);break;
         case 'threads':this.response(req,{threads:[{id:1,name:'Hardware clock'}]});break;
-        case 'stackTrace':
-          this.response(req,{stackFrames:[{id:1,name:'SharpHDL pipeline cycle '+(this.state?.cycle??0),line:1,column:1}],totalFrames:1});break;
-        case 'scopes':this.response(req,{scopes:[{name:'Hardware state',variablesReference:1,expensive:false}]});break;
-        case 'variables':
-          this.state=await this.api('/api/state');
-          const out=[];
-          for(const [key,value] of Object.entries(this.state)) {
-            if(key==='graph')continue;
-            out.push({name:key,value:JSON.stringify(value),variablesReference:0});
+        case 'stackTrace': {
+          const nodes = this.getGraphNodes();
+          const mapped = nodes.find(n => (n.SourceFile || n.sourceFile) && Number.isInteger(n.SourceLine ?? n.sourceLine));
+          const target = this.state?.target ?? 'pipeline';
+          const cyc = this.state?.cycle ?? 0;
+          const label = target === 'tinyrisc'
+            ? `TinyRisc16 pc=${this.state?.pc ?? 0} cycle=${cyc}`
+            : `SharpHDL ${target} cycle=${cyc}`;
+          const frame = { id: 1, name: label, line: 1, column: 1 };
+          if (mapped) {
+            const f = mapped.SourceFile || mapped.sourceFile;
+            frame.source = { name: path.basename(f), path: f };
+            frame.line = mapped.SourceLine ?? mapped.sourceLine ?? 1;
+            frame.column = mapped.SourceColumn ?? mapped.sourceColumn ?? 1;
           }
-          this.response(req,{variables:out});break;
+          this.response(req,{stackFrames:[frame],totalFrames:1});
+        }break;
+        case 'scopes':
+          this.response(req,{scopes:[
+            {name:'Registers & Signals',variablesReference:1,expensive:false},
+            {name:'Watches',variablesReference:2,expensive:false},
+            {name:'Memory (RAM)',variablesReference:3,expensive:true},
+            {name:'UART & Pipeline Status',variablesReference:4,expensive:false}
+          ]});break;
+        case 'variables': {
+          this.state=await this.api('/api/state');
+          const vref = req.arguments?.variablesReference ?? 1;
+          const out=[];
+          if (vref === 1) {
+            for (const [rk, rv] of Object.entries(this.state.registers || {})) {
+              out.push({name:rk,value:String(rv),variablesReference:0});
+            }
+            for(const [key,value] of Object.entries(this.state)) {
+              if(key==='graph'||key==='registers'||key==='watches'||key==='signals'||key==='memories'||key==='uartBytes')continue;
+              out.push({name:key,value:typeof value==='object'?JSON.stringify(value):String(value),variablesReference:0});
+            }
+          } else if (vref === 2) {
+            for (const [wk, wv] of Object.entries(this.state.watches || {})) {
+              out.push({name:wk,value:String(wv),variablesReference:0});
+            }
+          } else if (vref === 3) {
+            if (Array.isArray(this.state.memories) && this.state.memories.length > 0) {
+              const mName = this.state.memories[0].name || 'scratch';
+              const mem = await this.api('/api/memory?name='+encodeURIComponent(mName)+'&offset=0&count=16');
+              (mem.wordsHex || []).forEach((w, idx) => out.push({name:`${mName}[${idx}]`,value:String(w),variablesReference:0}));
+            } else {
+              out.push({name:'memories',value:'(none on this target)',variablesReference:0});
+            }
+          } else if (vref === 4) {
+            out.push({name:'uartText',value:JSON.stringify(this.state.uartText ?? ''),variablesReference:0});
+            out.push({name:'uartBytes',value:JSON.stringify(this.state.uartBytes ?? []),variablesReference:0});
+            if (this.state.stageOccupied !== undefined) out.push({name:'stageOccupied',value:JSON.stringify(this.state.stageOccupied),variablesReference:0});
+            if (this.state.stageTokenIds !== undefined) out.push({name:'stageTokenIds',value:JSON.stringify(this.state.stageTokenIds),variablesReference:0});
+            if (this.state.pendingTokens !== undefined) out.push({name:'pendingTokens',value:JSON.stringify(this.state.pendingTokens),variablesReference:0});
+          }
+          this.response(req,{variables:out});
+        }break;
+        case 'evaluate': {
+          const expr = String(req.arguments?.expression || '').trim();
+          if (!expr) { this.error(req,'Expression required'); break; }
+          if (!this.state) this.state = await this.api('/api/state');
+          const memMatch = /^(?:ram|mem)\[(\d+)\]$/i.exec(expr);
+          if (memMatch) {
+            const addr = Number(memMatch[1]);
+            const mem = await this.api('/api/memory?offset='+addr+'&count=1');
+            const val = mem.wordsHex?.[0];
+            if (val === undefined) { this.error(req,`Address ${addr} out of bounds`); break; }
+            this.response(req,{result:String(val),variablesReference:0});
+          } else if (expr === 'uart') {
+            this.response(req,{result:JSON.stringify(this.state.uartText ?? ''),variablesReference:0});
+          } else if (this.state.registers && Object.prototype.hasOwnProperty.call(this.state.registers, expr)) {
+            this.response(req,{result:String(this.state.registers[expr]),variablesReference:0});
+          } else if (this.state.watches && Object.prototype.hasOwnProperty.call(this.state.watches, expr)) {
+            this.response(req,{result:String(this.state.watches[expr]),variablesReference:0});
+          } else if (Object.prototype.hasOwnProperty.call(this.state, expr)) {
+            const v = this.state[expr];
+            this.response(req,{result:typeof v==='object'?JSON.stringify(v):String(v),variablesReference:0});
+          } else {
+            this.error(req,'Unknown signal/register expression: '+expr);
+          }
+        }break;
         case 'next':
         case 'stepIn':
         case 'stepOut':
@@ -75,8 +159,28 @@ class SharpHDLAdapter {
           if(!this.running)void this.runUntilBreakpoint();
         }break;
         case 'pause':this.cancelled=true;this.response(req);break;
-        case 'setBreakpoints':
-          this.response(req,{breakpoints:(req.arguments?.breakpoints||[]).map(()=>({verified:false,message:'C# hardware source breakpoints not implemented yet'}))});break;
+        case 'setBreakpoints': {
+          if (!this.state) this.state = await this.api('/api/state').catch(() => null);
+          const reqSrc = req.arguments?.source?.path || req.arguments?.source?.name || '';
+          const reqBase = reqSrc ? path.basename(reqSrc) : '';
+          const nodes = this.getGraphNodes();
+          const verifiedBps = (req.arguments?.breakpoints || []).map(bp => {
+            const match = nodes.find(n => {
+              const nf = n.SourceFile || n.sourceFile;
+              const nl = n.SourceLine ?? n.sourceLine;
+              if (!nf || !Number.isInteger(nl) || nl !== bp.line) return false;
+              return !reqBase || path.basename(nf) === reqBase || nf === reqSrc;
+            });
+            if (match) {
+              const nid = match.Id ?? match.id;
+              const nstage = match.Stage ?? match.stage;
+              return { verified: true, line: bp.line, message: `Mapped to SharpHDL node #${nid} (stage ${nstage})` };
+            }
+            return { verified: false, line: bp.line, message: 'No mapped SharpHDL hardware node on this source line' };
+          });
+          this.sourceBreakpoints = verifiedBps.filter(b => b.verified);
+          this.response(req,{breakpoints:verifiedBps});
+        }break;
         case 'disconnect':this.cancelled=true;this.response(req);this.event('terminated');break;
         default:this.response(req);
       }
@@ -86,15 +190,25 @@ class SharpHDLAdapter {
     this.running=true;
     let reason='pause',description='Execution stopped';
     try {
-      for(let i=0;i<10000&&!this.cancelled;i++) {
-        const result=await this.api('/api/step','POST',{valid:false,data:0,ready:true});
-        this.state=result.state;
-        if(this.conditions.some(c=>matches(this.state,c))) {
-          reason='breakpoint';description='Hardware condition matched';break;
+      if (this.state?.target === 'tinyrisc' && this.conditions.length === 0) {
+        const result = await this.api('/api/run?maxCycles=10000','POST',{});
+        this.state = result.state;
+        reason = this.state?.halted ? 'breakpoint' : 'pause';
+        description = this.state?.halted ? 'TinyRisc halted' : String(result.stopReason || 'Run stopped');
+      } else {
+        for(let i=0;i<10000&&!this.cancelled;i++) {
+          const result=await this.api('/api/step','POST',{valid:false,data:0,ready:true});
+          this.state=result.state;
+          if(this.state?.halted === true) {
+            reason='breakpoint';description='Hardware halted';break;
+          }
+          if(this.conditions.some(c=>matches(this.state,c))) {
+            reason='breakpoint';description='Hardware condition matched';break;
+          }
+          // Yield periodically so a Pause request can interrupt fast local simulators.
+          if(i%32===31)await new Promise(resolve=>setImmediate(resolve));
+          if(i===9999)description='Run limit: 10000 clock edges';
         }
-        // Yield periodically so a Pause request can interrupt fast local simulators.
-        if(i%32===31)await new Promise(resolve=>setImmediate(resolve));
-        if(i===9999)description='Run limit: 10000 clock edges';
       }
     }catch(e){description='Hardware execution failed: '+e.message;}
     finally {
