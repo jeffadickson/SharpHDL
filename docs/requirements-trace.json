@@ -22,11 +22,11 @@
     },
     {
       "uid": "SCHED-AUTO-001",
-      "status": "future",
-      "implementation": [],
-      "tests": [],
-      "evidence": [],
-      "limitations": "Product SCHED-012; detailed acceptance in docs/SCHEDULED_VALIDATION.sdoc and planning context in docs/NEXT_HLS_MILESTONE.md. Unified automatic memory-aware scheduling is not implemented or verified. Existing explicit-state scheduling, scalar pipelines and bounded proofs are foundations only. No requirement closure or new compiler/FPGA evidence is claimed."
+      "status": "partial",
+      "implementation": ["src/SharpHDL/AutomaticRamLoop.cs", "src/SharpHDL.HLS/ScheduledRegions.cs", "src/SharpHDL.HLS/ScheduledMachine.cs"],
+      "tests": [{"file":"tests/SharpHDL.UnitTests/AutomaticRamLoopTests.cs","method":"Reduction_and_alias_updates_match_under_stalls"},{"file":"tests/automatic-ram-loop.sv","method":"memory mismatch"}],
+      "evidence": ["docs/verification/handoff-2026-12-14.md"],
+      "limitations": "SCHED-012 remains partial. Static byte RAM expression loops only. Dynamic CIL indexing, full profiles, runtime faults, II objectives, source maps and reset at every phase remain open."
     },
     {
       "evidence": [
@@ -951,10 +951,10 @@
     {
       "uid": "RAIL-MCP-001",
       "status": "partial",
-      "implementation": ["src/SharpHDL.Tooling/ToolCommandRegistry.cs", "tools/SharpHDL.Mcp/Program.cs", "tools/SharpHDL.DocBuilder/DocumentationCommand.cs", "tools/SharpHDL.EquivalenceCli/EquivalenceCommand.cs"],
-      "tests": [],
-      "evidence": ["docs/COMMAND_COVERAGE.md"],
-      "limitations": "Tool execution, documentation and qualification have shared typed registrations. Live simulation, editor and remaining demonstration/campaign commands remain outside the managed registrations and MCP adapter."
+      "implementation": ["src/SharpHDL.Tooling/ToolCommandRegistry.cs", "tools/SharpHDL.Mcp/Program.cs", "tools/SharpHDL.DocBuilder/DocumentationCommand.cs", "tools/SharpHDL.EquivalenceCli/EquivalenceCommand.cs", "tools/SharpHDL.Cli/DesignCommands.cs", "tools/SharpHDL.Live/DebugCommands.cs"],
+      "tests": [{"file":"tests/SharpHDL.CommandTests/McpCommandTests.cs","method":"Design_and_debug_tools_share_state_and_recover_from_invalid_requests"}],
+      "evidence": ["docs/COMMAND_COVERAGE.md", "docs/verification/handoff-2026-12-14.md"],
+      "limitations": "CLI and Live now share typed handlers with MCP. Discovery covers 37 tools. Editor, DAP, standalone demos and campaigns remain partial. No physical programming verified."
     },
     {
       "uid": "RAIL-CAMPAIGN-MCP-001",

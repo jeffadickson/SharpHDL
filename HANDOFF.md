@@ -1,6 +1,29 @@
 # SharpHDL handoff
 
-## Integrated checkout review — 2026-12-13
+## Integrated follow-up — 2026-12-14
+
+Started from clean 9a32187 on maintenance/integrated-qualification-2026-12-13.
+See [qualification and replay instructions](docs/verification/handoff-2026-12-14.md).
+Keep GitHub Actions disabled and Native AOT deferred. Use .NET 10 and
+platform-specific artifact roots. No authorization to push carries forward.
+
+* SCHED-AUTO-001 is partial. CilCompiler.BuildScheduledRamLoop schedules
+  statically addressed byte reductions with optional stores and stalls.
+  Core, Icarus and Verilator replay and iCE40 place and route cover two
+  kernels. Next integrate dynamic CIL addresses, faults, operator profiles,
+  source mapping and requested versus achieved initiation intervals.
+* CLI and live debugger registrations now share handlers with MCP.
+  Windows passed 20/20 command tests including discovery of 37 tools.
+  See docs/COMMAND_COVERAGE.md for separate editor, DAP and campaign gaps.
+* The complete StrictDoc, API and Sphinx build passed. 54/70 requirements
+  have mappings. The remaining 16 and all partial statuses remain open.
+* Dedicated external HDL coverage is enabled. Six Linux HDL and Docker
+  tests passed. Re-run the two ExternalOptional cases with veloformal and
+  nextpnr-himbaechel available. iCE40 evidence does not qualify Gowin.
+* The excluded Windows Z80Tests class passed 26/26 in a separate run.
+  Preserve the filter and separate coverage scope for future comparisons.
+
+## Historical integrated checkout review — 2026-12-13
 
 Integrated commit 33adb9a merges remote 207d903 with local 76338c6. The local
 SCHED-AUTO-001 / SCHED-012 requirement is preserved as future. Standalone modulo

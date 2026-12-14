@@ -5,7 +5,7 @@ Extend the existing CIL → Core IR → elastic RTL flow beyond stateless single
 
 ## Unified automatic scheduling follow-up (2026-12-03)
 
-[SCHED-AUTO-001](SCHEDULED_VALIDATION.sdoc) is the authoritative **future**
+[SCHED-AUTO-001](SCHEDULED_VALIDATION.sdoc) is the authoritative **partial**
 requirement, linked to product SCHED-012 and the existing SCHED-003 through
 SCHED-006 goals. It requires automatic dependency discovery, memory hazards,
 resource/latency-aware loop scheduling and correct stalls/reset/fault handling
@@ -14,12 +14,13 @@ read/update kernels through the public compiler, independent .NET/Core/RTL
 replay, and measured throughput, synthesis resources and routed target timing.
 The prior gates below are foundations, not evidence that this requirement is
 complete; the newer scalar-expression RTL bridge also does not close it.
-Implementation and verification are unassigned in the trace ledger.
+The [static loop trial](verification/handoff-2026-12-14.md) covers byte
+reductions and indexed updates using a shared region scheduler.
 
 Before substantial implementation, record a reuse assessment and bounded trial
 of suitable existing scheduling/compiler facilities, preserving the repository's
 semantic boundaries. A bounded Dafny schedule-legality check is a candidate,
-not an existing proof. This addition authorizes requirements work only.
+not an existing proof.
 GitHub Actions remains disabled; references to CI in the historical gates below
 do not authorize enabling or dispatching it.
 

@@ -5,7 +5,7 @@ TITLE: Scheduled machine compiler boundary requirements
 UID: SCHED-AUTO-001
 TITLE: Unified memory-aware automatic HLS scheduling
 STATEMENT: >>>
-Priority: P1. Status: future; not implemented or verified as a unified capability.
+Priority: P1. Status: partial. Static expression loops have bounded evidence.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
 
@@ -59,8 +59,8 @@ input, property and fuzz outcomes and limitations separately. Measure synthesis
 resources and routed timing for at least one declared FPGA target, separating
 tool estimates, routed results and physical-board evidence.
 
-Implementation and verification links remain empty in requirements-trace.json
-until this integrated capability has concrete evidence. Existing explicit-state
+Implementation and verification links document only the exercised subset.
+Existing explicit-state
 allocators, scalar expression pipelines and bounded equivalence proofs do not
 close this requirement. A possible bounded Dafny trial is schedule legality
 (dependencies precede use and reservations never exceed capacity); it would not
