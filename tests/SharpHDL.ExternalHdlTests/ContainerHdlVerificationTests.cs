@@ -16,13 +16,16 @@ public sealed class ContainerHdlVerificationTests
         Directory.CreateDirectory(workDir);
         try
         {
+            // Allow Docker Desktop's WSL bridge to start. This verifies outcomes
+            // and retained evidence, independent of the daemon's startup speed.
+            var deadline = TimeSpan.FromMinutes(2);
             string infoEv = Path.Combine(workDir, "ev-info");
             var infoRun = await HdlToolRunner.RunAsync(
                 docker.ExecutablePath!,
                 ["info", "--format", "{{.ServerVersion}}"],
                 workDir,
                 infoEv,
-                TimeSpan.FromSeconds(15));
+                deadline);
             Assert.Equal(ToolRunStatus.Success, infoRun.Status);
             string versionOut = (await File.ReadAllTextAsync(Path.Combine(infoEv, "stdout.bin"))).Trim();
             Assert.False(string.IsNullOrWhiteSpace(versionOut));
@@ -34,7 +37,7 @@ public sealed class ContainerHdlVerificationTests
                 ["image", "inspect", "sharphdl-nonexistent-image:never"],
                 workDir,
                 errEv,
-                TimeSpan.FromSeconds(15));
+                deadline);
             Assert.Equal(ToolRunStatus.NonzeroExit, missingRun.Status);
             Assert.True(File.Exists(Path.Combine(errEv, "manifest.json")));
             string errText = await File.ReadAllTextAsync(Path.Combine(errEv, "stderr.bin"));
