@@ -1,6 +1,22 @@
 # SharpHDL handoff
 
-## Counted CIL overlap and command integration — 2026-12-14
+## Arithmetic scheduling and qualification — 2026-12-14
+
+Started at clean 2fecac8. Leave CI disabled and Native AOT deferred.
+Use [counted arithmetic](docs/verification/multicycle-2fecac8.md) with the
+Release CIL frontend. All 19 [Linux workload routes](docs/verification/workloads-2fecac8.md)
+passed retained evidence checks on the documented snapshots. See the separate
+[managed fuzz](docs/verification/fuzz-2fecac8.md) and
+[mutation results](docs/verification/mutation-2fecac8.md). StrictDoc export
+and trace validation covered 70 rows, 35 partial, 26 verified bounded,
+eight historical and one draft.
+
+Next extend the straight-line reduction grammar to control-dependent loop
+bodies and shared multi-cycle units. Preserve fault order and prevent
+speculative stores. Exercise the same workloads through MCP and on Windows.
+Update the LF-based Stryker ranges whenever CountedLoopPipeline.cs changes.
+
+## Historical counted CIL overlap and command integration — 2026-12-14
 
 Started clean at c750a47. Keep CI off and Native AOT deferred.
 See [verification](docs/verification/overlap-c750a47.md),

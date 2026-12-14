@@ -1,0 +1,15 @@
+{
+  "stryker-config": {
+    "project": "SharpHDL.csproj",
+    "configuration": "Release",
+    "additional-timeout": 15000,
+    "reporters": ["json", "progress"],
+    "test-case-filter": "FullyQualifiedName~LoopPipelineTests",
+    "concurrency": 2,
+    "mutate": [
+      "**/CountedLoopPipeline.cs{3002..3133}",
+      "**/CountedLoopPipeline.cs{8141..8340}",
+      "**/CountedLoopPipeline.cs{19082..19389}"
+    ]
+  }
+}
