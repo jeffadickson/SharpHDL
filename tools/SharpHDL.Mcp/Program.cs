@@ -14,8 +14,11 @@ var builder = Host.CreateApplicationBuilder(args);
 // hold the same delegates and metadata consumed by their console adapters.
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
+var debugger = new SharpHDL.Live.DebugCommands(new SharpHDL.Live.UnifiedDebugService());
 McpServerTool[] tools =
 [
+    .. SharpHDL.Cli.DesignCommands.All.Values.Select(command => CreateTool(command, result => result.ExitCode != 0)),
+    .. debugger.Registrations().Select(command => CreateTool(command, result => !result.Success)),
     CreateTool(ToolCommandRegistry.Command, result => result.ExitCode != 0),
     CreateTool(DocumentationCommand.Command, result => result.Status != CampaignStatus.Success),
     CreateTool(EquivalenceCommand.Command, result => result.Status != CampaignStatus.Success),

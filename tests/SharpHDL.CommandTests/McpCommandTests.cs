@@ -37,6 +37,19 @@ public sealed class McpCommandTests
         return JsonSerializer.SerializeToElement(result.StructuredContent);
     }
 
+    [Fact]
+    public async Task Design_and_debug_tools_share_state_and_recover_from_invalid_requests()
+    {
+        await using var client = await ConnectAsync();
+        async Task<CallToolResult> Invoke(string name, object request) =>
+            await client.CallToolAsync("sharphdl_" + name, new Dictionary<string, object?> { ["request"] = request });
+        Assert.True((await Invoke("design_debug_tui", new { })).IsError);
+        Assert.Contains("debug-tui", Outcome(await Invoke("design_list", new { })).GetProperty("output").GetString());
+        Assert.True((await Invoke("debug_step", new { step = new { steps = -1 } })).IsError);
+        Assert.True(Outcome(await Invoke("debug_step", new { step = new { steps = 1 } })).GetProperty("success").GetBoolean());
+        Assert.True(Outcome(await Invoke("debug_stepBack", new { })).GetProperty("success").GetBoolean());
+    }
+
     [Theory]
     [InlineData("sharphdl_documentation_build")]
     [InlineData("sharphdl_equivalence_qualify")]
@@ -50,7 +63,7 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.Equal("validate", result.GetProperty("stage").GetString());
-        Assert.Equal(10, (await client.ListToolsAsync()).Count);
+        Assert.Equal(37, (await client.ListToolsAsync()).Count);
     }
 
     [Theory]
@@ -68,7 +81,7 @@ public sealed class McpCommandTests
         Assert.True(response.IsError);
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("campaign").GetProperty("status").GetString());
-        Assert.Equal(10, (await client.ListToolsAsync()).Count);
+        Assert.Equal(37, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -112,7 +125,10 @@ public sealed class McpCommandTests
             Ice40BitstreamRunner.Command.Descriptor, GowinBitstreamRunner.Command.Descriptor,
             VeloFormalRunner.Command.Descriptor, VerilatorRunner.Command.Descriptor,
             CertifyingBuildRunner.Command.Descriptor, TimingAttributionRunner.Command.Descriptor,
-            FormalCounterexampleRunner.Command.Descriptor };
+            FormalCounterexampleRunner.Command.Descriptor }
+            .Concat(SharpHDL.Cli.DesignCommands.All.Values.Select(c => c.Descriptor))
+            .Concat(new SharpHDL.Live.DebugCommands(new SharpHDL.Live.UnifiedDebugService())
+                .Registrations().Select(c => c.Descriptor));
         Assert.Equal(expected.Select(item => item.McpName).Order(), tools.Select(item => item.Name).Order());
         Assert.All(tools, tool => Assert.Contains("request", tool.JsonSchema.GetRawText()));
         string cliEvidence = NewEvidence();
@@ -161,7 +177,7 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.False(Directory.Exists(output));
-        Assert.Equal(10, (await client.ListToolsAsync()).Count);
+        Assert.Equal(37, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -171,7 +187,7 @@ public sealed class McpCommandTests
         var response = await client.CallToolAsync("sharphdl_tool_run",
             new Dictionary<string, object?> { ["request"] = "not an object" });
         Assert.True(response.IsError);
-        Assert.Equal(10, (await client.ListToolsAsync()).Count);
+        Assert.Equal(37, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -197,7 +213,7 @@ public sealed class McpCommandTests
                 await Task.Delay(50);
             using var retained = JsonDocument.Parse(await File.ReadAllTextAsync(manifest));
             Assert.Equal("Cancelled", retained.RootElement.GetProperty("Status").GetString());
-            Assert.Equal(10, (await client.ListToolsAsync()).Count);
+            Assert.Equal(37, (await client.ListToolsAsync()).Count);
         }
         finally
         {

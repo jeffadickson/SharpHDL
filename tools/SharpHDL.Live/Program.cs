@@ -48,44 +48,44 @@ string? docsRoot = FindPipelineDocsRoot(app.Environment.ContentRootPath)
 if (docsRoot is not null)
     app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(docsRoot) });
 
-var service = new UnifiedDebugService(initialTarget);
+var commands = new DebugCommands(new UnifiedDebugService(initialTarget));
 
-static IResult ToHttpResult(DebugOperationResult res) =>
-    res.Success ? Results.Json(res.Payload)
+static IResult ToHttpResult(DebugOperationResult res, string? contentType = null) =>
+    res.Success ? (contentType is null ? Results.Json(res.Payload) : Results.Text((string)res.Payload!, contentType))
     : res.StatusCode == 409 ? Results.Conflict(res.Error)
     : Results.BadRequest(res.Error);
 
-app.MapGet("/api/targets", () => Results.Json(service.ListTargets()));
-app.MapPost("/api/target", (UnifiedTargetRequest req) => ToHttpResult(service.SelectTarget(req.Target, req.Backend)));
+app.MapGet("/api/targets", () => ToHttpResult(commands.Execute("targets", new())));
+app.MapPost("/api/target", (UnifiedTargetRequest req) => ToHttpResult(commands.Execute("target", new(Target: req.Target, Backend: req.Backend))));
 
-app.MapGet("/api/state", () => Results.Json(service.GetState()));
-app.MapPost("/api/reset", () => Results.Json(service.Reset()));
-app.MapPost("/api/step", (UnifiedStepRequest cmd) => ToHttpResult(service.Step(cmd)));
-app.MapPost("/api/stepBack", () => ToHttpResult(service.StepBack()));
-app.MapPost("/api/run", (int? maxCycles) => ToHttpResult(service.Run(maxCycles ?? 5000)));
+app.MapGet("/api/state", () => ToHttpResult(commands.Execute("state", new())));
+app.MapPost("/api/reset", () => ToHttpResult(commands.Execute("reset", new())));
+app.MapPost("/api/step", (UnifiedStepRequest cmd) => ToHttpResult(commands.Execute("step", new(Step: cmd))));
+app.MapPost("/api/stepBack", () => ToHttpResult(commands.Execute("stepBack", new())));
+app.MapPost("/api/run", (int? maxCycles) => ToHttpResult(commands.Execute("run", new(MaxCycles: maxCycles ?? 5000))));
 
-app.MapPost("/api/watches", (UnifiedWatchRequest req) => ToHttpResult(service.AddWatch(req.Name)));
-app.MapDelete("/api/watches/{name}", (string name) => ToHttpResult(service.RemoveWatch(name)));
+app.MapPost("/api/watches", (UnifiedWatchRequest req) => ToHttpResult(commands.Execute("watch", new(Name: req.Name))));
+app.MapDelete("/api/watches/{name}", (string name) => ToHttpResult(commands.Execute("unwatch", new(Name: name))));
 
-app.MapPost("/api/breakpoints", (UnifiedBreakpointRequest req) => ToHttpResult(service.AddBreakpoint(req)));
-app.MapDelete("/api/breakpoints", () => ToHttpResult(service.ClearBreakpoints()));
+app.MapPost("/api/breakpoints", (UnifiedBreakpointRequest req) => ToHttpResult(commands.Execute("break", new(Breakpoint: req))));
+app.MapDelete("/api/breakpoints", () => ToHttpResult(commands.Execute("clear", new())));
 
 app.MapGet("/api/memory", (string? name, int? offset, int? count) =>
-    ToHttpResult(service.ReadMemory(name, offset ?? 0, count ?? 32)));
-app.MapPost("/api/memory", (UnifiedMemoryWriteRequest req) => ToHttpResult(service.WriteMemory(req)));
+    ToHttpResult(commands.Execute("read", new(Name: name, Offset: offset ?? 0, Count: count ?? 32))));
+app.MapPost("/api/memory", (UnifiedMemoryWriteRequest req) => ToHttpResult(commands.Execute("write", new(Write: req))));
 
-app.MapGet("/api/vcd", () => Results.Text(service.ExportVcd(), "text/plain"));
-app.MapGet("/api/snapshot", () => Results.Text(service.ExportSnapshotJson(), "application/json"));
+app.MapGet("/api/vcd", () => ToHttpResult(commands.Execute("vcd", new()), "text/plain"));
+app.MapGet("/api/snapshot", () => ToHttpResult(commands.Execute("snapshot", new()), "application/json"));
 app.MapPost("/api/snapshot", async (HttpRequest req) =>
 {
     using var reader = new StreamReader(req.Body);
     string body = await reader.ReadToEndAsync();
-    return ToHttpResult(service.ImportSnapshotJson(body));
+    return ToHttpResult(commands.Execute("restore", new(Snapshot: body)));
 });
 
-app.MapGet("/api/schematic", () => Results.Text(service.ExportSchematicSvg(), "image/svg+xml"));
-app.MapGet("/api/hierarchy", () => Results.Json(service.GetHierarchy()));
-app.MapGet("/api/pipeline-trace", () => Results.Text(service.ExportPipelineTraceJson(), "application/json"));
+app.MapGet("/api/schematic", () => ToHttpResult(commands.Execute("schematic", new()), "image/svg+xml"));
+app.MapGet("/api/hierarchy", () => ToHttpResult(commands.Execute("hierarchy", new())));
+app.MapGet("/api/pipeline-trace", () => ToHttpResult(commands.Execute("trace", new()), "application/json"));
 
 if (docsRoot is not null)
     app.MapGet("/", () => Results.Redirect("/index.html"));

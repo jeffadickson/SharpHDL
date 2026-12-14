@@ -1,6 +1,6 @@
 # Application command coverage
 
-Inventory reviewed at integrated source 33adb9a on 2026-12-13. A typed boundary
+Inventory updated on 2026-12-14 from baseline 9a32187. A typed boundary
 is implemented separately from a shared registration or MCP adapter. Rows
 marked open require implementation. This inventory describes source coverage;
 executed qualification has its own scope in the verification records.
@@ -12,11 +12,11 @@ executed qualification has its own scope in the verification records.
 | EquivalenceCli qualify | Shared typed registration and BuildCampaign terminal result | Implemented with stdio MCP |
 | iCE40 build, Gowin build, VeloFormal, Verilator | Typed runner registrations | Implemented with stdio MCP |
 | Certifying build, timing attribution, formal counterexample | Typed runner registrations | Implemented with stdio MCP |
-| Unified CLI list, elaborate, simulate, diagram, inspect, debug-tui | CLI dispatch and typed service/model APIs | Shared registration / MCP coverage open |
+| Unified CLI list, elaborate, simulate, diagram, inspect, debug-tui | DesignCommands with per-invocation writers | Registered, scripted debugging requires Script |
 | Unified CLI build-tang20k | Calls the shared Gowin runner | Gowin build registered with MCP |
-| Unified CLI flash | CLI hardware programming adapter | MCP coverage open |
+| Unified CLI flash | DesignCommands hardware adapter | Registered, hardware execution unverified |
 | Provenance generation | Console arguments and file generation | Open |
-| Live targets/target, state, reset, step/stepBack/run, watches, breakpoints, memory, VCD, snapshot, schematic, hierarchy, pipeline-trace | UnifiedDebugService and typed HTTP request/result adapters | Shared registration / MCP coverage open |
+| Live targets/target, state, reset, step/stepBack/run, watches, breakpoints, memory, VCD, snapshot, schematic, hierarchy, pipeline-trace | DebugCommands and UnifiedDebugService | Registered, one session per server |
 | VS Code buildDesign, runDesign | Shared editor dispatcher, typed outcomes | Cross-process registry / MCP open |
 | VS Code selectAndBuildDesign, selectAndRunDesign | Interactive adapters to editor dispatcher | UI adapters |
 | VS Code verilatorLint | Task adapter | Typed command / MCP open |
@@ -39,8 +39,8 @@ Cancellation propagates to the existing process runner. Execution can change
 files through the selected executable and has no general undo operation.
 Callers select trusted local executables, as with the existing CLI.
 
-The MCP server currently registers ten commands. Their authoritative names and
-handlers are the registrations in tools/SharpHDL.Mcp/Program.cs. The typed live
+The MCP server registers 37 commands including eight design and nineteen debug operations. Their authoritative names and
+handlers are composed in tools/SharpHDL.Mcp/Program.cs from DesignCommands.All and DebugCommands.Registrations plus ten existing tools. The typed live
 service and unified CLI advances do not by themselves close RAIL-MCP-001.
 
 ## Reuse decision

@@ -1,6 +1,20 @@
 # Local tool execution through MCP
 
-The stdio server exposes ten shared typed command registrations.
+The stdio server exposes 37 typed command registrations.
+The eight `sharphdl_design_` suffixes are `list`, `elaborate`, `simulate`,
+`diagram`, `inspect`, `debug_tui`, `build_tang20k` and `flash`. Pass CLI options
+as camel-case string fields inside `request`, including `cycles` and `snapshotIn`.
+The result has `exitCode`, `output` and `error`. Supply an explicit script to
+`debug_tui`. File generation and physical programming have no automatic undo.
+
+Each stdio server has an independent debugger. The `sharphdl_debug_` suffixes
+are `targets`, `target`, `state`, `reset`, `step`, `stepBack`, `run`, `watch`,
+`unwatch`, `break`, `clear`, `read`, `write`, `vcd`, `snapshot`, `restore`,
+`schematic`, `hierarchy` and `trace`. Use `{"request":{}}` for state, or
+`{"request":{"step":{"steps":1,"valid":true,"data":7,"ready":true}}}`
+for a pipeline step. Read `success`, `statusCode`, `payload` and `error`.
+Use stepBack where supported. Reset and target switches discard session state.
+
 `sharphdl_tool_run` invokes `sharphdl.tool.run`, also used by ToolCli.
 It executes the caller's trusted local program, can modify files, and has no
 general undo operation. Run it with the same permissions as the local CLI.

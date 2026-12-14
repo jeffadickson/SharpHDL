@@ -10,7 +10,7 @@ using SharpHDL.Tooling;
 
 namespace SharpHDL.Cli;
 
-internal static class Program
+internal sealed class Program(TextWriter standard, TextWriter diagnostics)
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -37,34 +37,45 @@ internal static class Program
         string cmd = args[0];
         var opts = ParseOptions(args.Skip(1).ToArray());
 
+        if (cmd == "debug-tui" && !opts.ContainsKey("script"))
+            return new Program(Console.Out, Console.Error).RunDebugTui(opts);
+        if (!DesignCommands.All.TryGetValue(cmd, out var registration)) return UnknownCommand(cmd);
+        var result = await registration.InvokeAsync(DesignRequest.From(opts), cts.Token);
+        Console.Write(result.Output);
+        Console.Error.Write(result.Error);
+        return result.ExitCode;
+    }
+
+    internal async Task<int> Execute(string cmd, Dictionary<string, string> opts, CancellationToken token)
+    {
         try
         {
             return cmd switch
             {
                 "list" => RunList(),
-                "elaborate" => await RunElaborate(opts, cts.Token),
-                "simulate" => await RunSimulate(opts, cts.Token),
-                "diagram" => await RunDiagram(opts, cts.Token),
+                "elaborate" => await RunElaborate(opts, token),
+                "simulate" => await RunSimulate(opts, token),
+                "diagram" => await RunDiagram(opts, token),
                 "inspect" => RunInspect(opts),
                 "debug-tui" => RunDebugTui(opts),
-                "build-tang20k" => await RunBuildTang20K(opts, cts.Token),
-                "flash" => await RunFlash(opts, cts.Token),
-                _ => UnknownCommand(cmd)
+                "build-tang20k" => await RunBuildTang20K(opts, token),
+                "flash" => await RunFlash(opts, token),
+                _ => InvalidInput(cmd)
             };
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("Cancelled.");
+            diagnostics.WriteLine("Cancelled.");
             return 1;
         }
         catch (ArgumentException ex)
         {
-            Console.Error.WriteLine($"InvalidInput: {ex.Message}");
+            diagnostics.WriteLine($"InvalidInput: {ex.Message}");
             return 2;
         }
     }
 
-    private static int RunList()
+    private int RunList()
     {
         var payload = new
         {
@@ -78,11 +89,11 @@ internal static class Program
                 VerilatorRunner.Command.Descriptor
             }
         };
-        Console.WriteLine(JsonSerializer.Serialize(payload, JsonOpts));
+        standard.WriteLine(JsonSerializer.Serialize(payload, JsonOpts));
         return 0;
     }
 
-    private static async Task<int> RunElaborate(Dictionary<string, string> opts, CancellationToken token)
+    private async Task<int> RunElaborate(Dictionary<string, string> opts, CancellationToken token)
     {
         if (!opts.TryGetValue("design", out string? designKind) || string.IsNullOrWhiteSpace(designKind))
             return InvalidInput("Missing --design <tinyrisc|rv32|proof|tdp|fixedpoint>.");
@@ -105,7 +116,7 @@ internal static class Program
             };
             string manPath = Path.Combine(outDir, "manifest.json");
             await File.WriteAllTextAsync(manPath, JsonSerializer.Serialize(manifest, JsonOpts), token);
-            Console.WriteLine(JsonSerializer.Serialize(manifest, JsonOpts));
+            standard.WriteLine(JsonSerializer.Serialize(manifest, JsonOpts));
             return 0;
         }
 
@@ -139,11 +150,11 @@ internal static class Program
             files = writtenFiles.ToArray()
         };
         await File.WriteAllTextAsync(Path.Combine(outDir, "manifest.json"), JsonSerializer.Serialize(rtlManifest, JsonOpts), token);
-        Console.WriteLine(JsonSerializer.Serialize(rtlManifest, JsonOpts));
+        standard.WriteLine(JsonSerializer.Serialize(rtlManifest, JsonOpts));
         return 0;
     }
 
-    private static async Task<int> RunSimulate(Dictionary<string, string> opts, CancellationToken token)
+    private async Task<int> RunSimulate(Dictionary<string, string> opts, CancellationToken token)
     {
         if (!opts.TryGetValue("design", out string? designKind) || string.IsNullOrWhiteSpace(designKind))
             return InvalidInput("Missing --design <tinyrisc|rv32|pipeline>.");
@@ -212,7 +223,7 @@ internal static class Program
                 uartText = Encoding.ASCII.GetString(uart.ToArray()),
                 ramSample = Enumerable.Range(0, 4).Select(i => FormatUnsignedHex(sim.ReadMemoryWord("scratch", i), 16)).ToArray()
             };
-            Console.WriteLine(JsonSerializer.Serialize(outObj, JsonOpts));
+            standard.WriteLine(JsonSerializer.Serialize(outObj, JsonOpts));
             return faulted ? 1 : 0;
         }
 
@@ -237,7 +248,7 @@ internal static class Program
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(snapOutPath))!);
                 await File.WriteAllTextAsync(snapOutPath, sess.ExportTraceJson(), token);
             }
-            Console.WriteLine(JsonSerializer.Serialize(new
+            standard.WriteLine(JsonSerializer.Serialize(new
             {
                 design = "pipeline",
                 cycles = sess.Cycle,
@@ -257,13 +268,13 @@ internal static class Program
             {
                 if (!File.Exists(snapInPath))
                 {
-                    Console.Error.WriteLine($"Snapshot file not found: {snapInPath}");
+                    diagnostics.WriteLine($"Snapshot file not found: {snapInPath}");
                     return 1;
                 }
                 var rest = dbg.ImportSnapshotJson(await File.ReadAllTextAsync(snapInPath, token));
                 if (!rest.Success)
                 {
-                    Console.Error.WriteLine($"Snapshot import failed: {string.Join("; ", rest.Diagnostics)}");
+                    diagnostics.WriteLine($"Snapshot import failed: {string.Join("; ", rest.Diagnostics)}");
                     return 1;
                 }
             }
@@ -274,7 +285,7 @@ internal static class Program
                 var stepRes = dbg.Step(n);
                 if (!stepRes.Success)
                 {
-                    Console.Error.WriteLine($"Simulation failed: {string.Join("; ", stepRes.Diagnostics)}");
+                    diagnostics.WriteLine($"Simulation failed: {string.Join("; ", stepRes.Diagnostics)}");
                     return 1;
                 }
             }
@@ -290,7 +301,7 @@ internal static class Program
                 await File.WriteAllTextAsync(snapOutPath, dbg.ExportSnapshotJson(), token);
             }
 
-            Console.WriteLine(JsonSerializer.Serialize(new
+            standard.WriteLine(JsonSerializer.Serialize(new
             {
                 design = "rv32",
                 backend = rtlBackend.ToString(),
@@ -304,7 +315,7 @@ internal static class Program
         return InvalidInput($"Unknown simulation design '{designKind}'. Expected tinyrisc, rv32, or pipeline.");
     }
 
-    private static async Task<int> RunDiagram(Dictionary<string, string> opts, CancellationToken token)
+    private async Task<int> RunDiagram(Dictionary<string, string> opts, CancellationToken token)
     {
         if (!opts.TryGetValue("design", out string? designKind) || string.IsNullOrWhiteSpace(designKind))
             return InvalidInput("Missing --design <rv32|proof|tdp|fixedpoint>.");
@@ -336,11 +347,11 @@ internal static class Program
             }
         }
 
-        Console.WriteLine(JsonSerializer.Serialize(new { design = designKind, topModule = rtlDesign.Top.Name, files = written.ToArray() }, JsonOpts));
+        standard.WriteLine(JsonSerializer.Serialize(new { design = designKind, topModule = rtlDesign.Top.Name, files = written.ToArray() }, JsonOpts));
         return 0;
     }
 
-    private static int RunInspect(Dictionary<string, string> opts)
+    private int RunInspect(Dictionary<string, string> opts)
     {
         if (!opts.TryGetValue("design", out string? designKind) || string.IsNullOrWhiteSpace(designKind))
             return InvalidInput("Missing --design <tinyrisc|rv32|proof|tdp|fixedpoint>.");
@@ -348,7 +359,7 @@ internal static class Program
         if (string.Equals(designKind, "tinyrisc", StringComparison.OrdinalIgnoreCase))
         {
             var m = TinyRisc.Build(TinyRiscHelloRom, "HelloWorld");
-            Console.WriteLine(JsonSerializer.Serialize(new
+            standard.WriteLine(JsonSerializer.Serialize(new
             {
                 design = "tinyrisc",
                 topModule = m.Name,
@@ -360,7 +371,7 @@ internal static class Program
 
         var d = BuildRtlDesign(designKind);
         var dbg = new RtlDebugSession(d);
-        Console.WriteLine(JsonSerializer.Serialize(new
+        standard.WriteLine(JsonSerializer.Serialize(new
         {
             design = designKind.ToLowerInvariant(),
             topModule = d.Top.Name,
@@ -372,7 +383,7 @@ internal static class Program
         return 0;
     }
 
-    private static int RunDebugTui(Dictionary<string, string> opts)
+    private int RunDebugTui(Dictionary<string, string> opts)
     {
         string designKind = opts.GetValueOrDefault("design", "tinyrisc").ToLowerInvariant();
         if (designKind is not ("tinyrisc" or "rv32" or "pipeline"))
@@ -427,48 +438,48 @@ internal static class Program
                 if (verb == "quit" || verb == "exit") break;
                 switch (verb)
                 {
-                    case "reset": ResetTr(); Console.WriteLine("OK reset cycle=0"); break;
+                    case "reset": ResetTr(); standard.WriteLine("OK reset cycle=0"); break;
                     case "step":
                         int n = tok.Length > 1 && int.TryParse(tok[1], out int parsedN) ? parsedN : 1;
                         StepTr(n);
-                        Console.WriteLine($"OK cycle={cyc} pc={sim.Read(ports["pc"])} halted={sim.Read(ports["halted"]) != 0}");
+                        standard.WriteLine($"OK cycle={cyc} pc={sim.Read(ports["pc"])} halted={sim.Read(ports["halted"]) != 0}");
                         break;
                     case "back":
-                        if (rewind.Count == 0) Console.WriteLine("ERR empty rewind stack");
+                        if (rewind.Count == 0) standard.WriteLine("ERR empty rewind stack");
                         else
                         {
                             var cp = rewind.Pop();
                             sim.RestoreSnapshot(cp.Snap); cyc = cp.Cyc; uart = cp.Uart;
-                            Console.WriteLine($"OK rewound cycle={cyc}");
+                            standard.WriteLine($"OK rewound cycle={cyc}");
                         }
                         break;
                     case "run":
                         int limit = tok.Length > 1 && int.TryParse(tok[1], out int maxR) ? maxR : 5000;
                         for (int i = 0; i < limit && sim.Read(ports["halted"]) == 0; i++) StepTr(1);
-                        Console.WriteLine($"OK cycle={cyc} halted={sim.Read(ports["halted"]) != 0} uartBytes={uart.Count}");
+                        standard.WriteLine($"OK cycle={cyc} halted={sim.Read(ports["halted"]) != 0} uartBytes={uart.Count}");
                         break;
                     case "regs":
-                        Console.WriteLine($"pc={sim.Read(ports["pc"])} ir={FormatUnsignedHex(sim.Read(ports["ir"]), 16)} r1={sim.Read(ports["r1"])} r2={sim.Read(ports["r2"])} halted={sim.Read(ports["halted"])}");
+                        standard.WriteLine($"pc={sim.Read(ports["pc"])} ir={FormatUnsignedHex(sim.Read(ports["ir"]), 16)} r1={sim.Read(ports["r1"])} r2={sim.Read(ports["r2"])} halted={sim.Read(ports["halted"])}");
                         break;
                     case "ram":
                         int off = tok.Length > 1 && int.TryParse(tok[1], out int o) ? o : 0;
                         int cnt = tok.Length > 2 && int.TryParse(tok[2], out int c) ? c : 8;
                         var words = Enumerable.Range(off, Math.Min(cnt, 256 - off)).Select(a => $"[{a}]={FormatUnsignedHex(sim.ReadMemoryWord("scratch", a), 16)}");
-                        Console.WriteLine("RAM " + string.Join(" ", words));
+                        standard.WriteLine("RAM " + string.Join(" ", words));
                         break;
                     case "poke":
                         if (tok.Length >= 3 && int.TryParse(tok[1], out int pa) && TryParseHexOrDec(tok[2], out var pv))
                         {
                             sim.WriteMemoryWord("scratch", pa, pv);
-                            Console.WriteLine($"OK poke[{pa}]={FormatUnsignedHex(pv, 16)}");
+                            standard.WriteLine($"OK poke[{pa}]={FormatUnsignedHex(pv, 16)}");
                         }
-                        else Console.WriteLine("ERR usage: poke <addr> <val>");
+                        else standard.WriteLine("ERR usage: poke <addr> <val>");
                         break;
                     case "uart":
-                        Console.WriteLine($"UART \"{Encoding.ASCII.GetString(uart.ToArray()).Replace("\r", "\\r").Replace("\n", "\\n")}\"");
+                        standard.WriteLine($"UART \"{Encoding.ASCII.GetString(uart.ToArray()).Replace("\r", "\\r").Replace("\n", "\\n")}\"");
                         break;
                     default:
-                        Console.WriteLine($"ERR unknown TUI command '{verb}'");
+                        standard.WriteLine($"ERR unknown TUI command '{verb}'");
                         break;
                 }
             }
@@ -484,12 +495,12 @@ internal static class Program
                 if (tok.Length == 0) continue;
                 string verb = tok[0].ToLowerInvariant();
                 if (verb is "quit" or "exit") break;
-                if (verb == "reset") { dbg.Reset(); Console.WriteLine("OK reset cycle=0"); }
-                else if (verb == "step") { var r = dbg.Step(tok.Length > 1 && int.TryParse(tok[1], out int n) ? n : 1); Console.WriteLine($"OK cycle={r.Cycle}"); }
-                else if (verb == "back") { var r = dbg.StepBack(); Console.WriteLine(r.Success ? $"OK rewound cycle={dbg.Cycle}" : $"ERR {r.Diagnostics[0]}"); }
-                else if (verb == "ram") { var r = dbg.ReadMemory("soc_sram", 0, 4); Console.WriteLine(r.Success ? "RAM " + string.Join(" ", r.WordsHex) : $"ERR {r.Error}"); }
-                else if (verb == "regs") { Console.WriteLine($"OK signals={dbg.GetAllSignals().Count} cycle={dbg.Cycle}"); }
-                else Console.WriteLine($"ERR unknown TUI command '{verb}'");
+                if (verb == "reset") { dbg.Reset(); standard.WriteLine("OK reset cycle=0"); }
+                else if (verb == "step") { var r = dbg.Step(tok.Length > 1 && int.TryParse(tok[1], out int n) ? n : 1); standard.WriteLine($"OK cycle={r.Cycle}"); }
+                else if (verb == "back") { var r = dbg.StepBack(); standard.WriteLine(r.Success ? $"OK rewound cycle={dbg.Cycle}" : $"ERR {r.Diagnostics[0]}"); }
+                else if (verb == "ram") { var r = dbg.ReadMemory("soc_sram", 0, 4); standard.WriteLine(r.Success ? "RAM " + string.Join(" ", r.WordsHex) : $"ERR {r.Error}"); }
+                else if (verb == "regs") { standard.WriteLine($"OK signals={dbg.GetAllSignals().Count} cycle={dbg.Cycle}"); }
+                else standard.WriteLine($"ERR unknown TUI command '{verb}'");
             }
             return 0;
         }
@@ -504,9 +515,9 @@ internal static class Program
             if (tok.Length == 0) continue;
             string verb = tok[0].ToLowerInvariant();
             if (verb is "quit" or "exit") break;
-            if (verb == "reset") { ps.Reset(); Console.WriteLine("OK reset"); }
-            else if (verb == "step") { var o = ps.Step(true, 10, true); Console.WriteLine($"OK cycle={ps.Cycle} out={ps.CurrentOutputData()} acc={o.InputAccepted}"); }
-            else if (verb == "back") { Console.WriteLine(ps.StepBack() ? $"OK rewound cycle={ps.Cycle}" : "ERR empty"); }
+            if (verb == "reset") { ps.Reset(); standard.WriteLine("OK reset"); }
+            else if (verb == "step") { var o = ps.Step(true, 10, true); standard.WriteLine($"OK cycle={ps.Cycle} out={ps.CurrentOutputData()} acc={o.InputAccepted}"); }
+            else if (verb == "back") { standard.WriteLine(ps.StepBack() ? $"OK rewound cycle={ps.Cycle}" : "ERR empty"); }
         }
         return 0;
     }
@@ -557,7 +568,7 @@ internal static class Program
         return new string(cs);
     }
 
-    private static async Task<int> RunBuildTang20K(Dictionary<string, string> opts, CancellationToken token)
+    private async Task<int> RunBuildTang20K(Dictionary<string, string> opts, CancellationToken token)
     {
         string boardName = opts.GetValueOrDefault("board", "nano");
         string socKind = opts.GetValueOrDefault("soc", "rv32");
@@ -601,22 +612,22 @@ internal static class Program
             rtlilPath, cstPath, topName, pkg.Device, pkg.Family!, pkg.ClockFrequencyMHz,
             evDir, ToolchainBinDirectory: toolchainDir), token);
 
-        Console.WriteLine(JsonSerializer.Serialize(res, JsonOpts));
+        standard.WriteLine(JsonSerializer.Serialize(res, JsonOpts));
         return res.Campaign.Status == CampaignStatus.Success ? 0 : 1;
     }
 
-    private static async Task<int> RunFlash(Dictionary<string, string> opts, CancellationToken token)
+    private async Task<int> RunFlash(Dictionary<string, string> opts, CancellationToken token)
     {
         if (!opts.TryGetValue("bitstream", out string? fsPath) || !File.Exists(fsPath))
         {
-            Console.Error.WriteLine("Missing or nonexistent --bitstream <.fs> file.");
+            diagnostics.WriteLine("Missing or nonexistent --bitstream <.fs> file.");
             return 2;
         }
         string board = opts.GetValueOrDefault("board", "tangnano20k");
         string? loader = BuildCampaign.ResolveExecutable("openFPGALoader");
         if (loader is null)
         {
-            Console.Error.WriteLine("MissingDependency: openFPGALoader not found on PATH.");
+            diagnostics.WriteLine("MissingDependency: openFPGALoader not found on PATH.");
             return 3;
         }
 
@@ -628,7 +639,7 @@ internal static class Program
             evDir,
             TimeSpan.FromSeconds(60),
             token);
-        Console.WriteLine(JsonSerializer.Serialize(run, JsonOpts));
+        standard.WriteLine(JsonSerializer.Serialize(run, JsonOpts));
         return run.Status == ToolRunStatus.Success ? 0 : 1;
     }
 
@@ -649,9 +660,9 @@ internal static class Program
         return map;
     }
 
-    private static int InvalidInput(string msg)
+    private int InvalidInput(string msg)
     {
-        Console.Error.WriteLine($"InvalidInput: {msg}");
+        diagnostics.WriteLine($"InvalidInput: {msg}");
         return 2;
     }
 
