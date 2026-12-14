@@ -1278,8 +1278,8 @@
       "status": "partial",
       "implementation": ["src/SharpHDL.Tooling/ToolCommandRegistry.cs", "tools/SharpHDL.Mcp/Program.cs", "tools/SharpHDL.DocBuilder/DocumentationCommand.cs", "tools/SharpHDL.EquivalenceCli/EquivalenceCommand.cs", "tools/SharpHDL.Cli/DesignCommands.cs", "tools/SharpHDL.Live/DebugCommands.cs", "tools/SharpHDL.Provenance/ProvenanceCommand.cs", "vscode/sharphdl/hardwareBreakpoints.js", "vscode/sharphdl/extension.js", "vscode/sharphdl/editorBridge.js", "src/SharpHDL.Tooling/EditorCommands.cs", "src/SharpHDL.Tooling/WorkloadCommands.cs", "tools/SharpHDL.ToolCli/Program.cs"],
       "tests": [{"file":"tests/SharpHDL.CommandTests/McpCommandTests.cs","method":"Design_and_debug_tools_share_state_and_recover_from_invalid_requests"},{"file":"vscode/sharphdl/dap.test.js","method":"editor and DAP breakpoint operations"},{"file":"vscode/sharphdl/editorBridge.test.js","method":"stdio MCP discovers and invokes live pipe operations"},{"file":"tests/SharpHDL.CommandTests/WorkloadTests.cs","method":"Each_launcher_rejects_missing_inputs_and_preserves_cancellation"}],
-      "evidence": ["docs/COMMAND_COVERAGE.md", "docs/verification/handoff-2026-12-14.md", "docs/verification/loop-followup-521b20e.md","docs/verification/overlap-c750a47.md"],
-      "limitations": "87 registrations including 30 editor/DAP and 19 workload adapters. Full end-to-end host, workload and hardware qualification remains open."
+      "evidence": ["docs/COMMAND_COVERAGE.md", "docs/verification/handoff-2026-12-14.md", "docs/verification/loop-followup-521b20e.md","docs/verification/overlap-c750a47.md","docs/verification/workloads-2fecac8.md"],
+      "limitations": "87 registrations including 30 editor/DAP and 19 workload adapters. Linux ToolCli workloads exercised. Full IDE, MCP execution and physical hardware qualification remain open."
     },
     {
       "uid": "RAIL-CAMPAIGN-MCP-001",

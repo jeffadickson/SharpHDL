@@ -27,4 +27,18 @@ if(selection.Qualified)
     if(reports.Length!=selection.ExpectedMeasurementCount||reports.Any(r=>!r.Success))
         throw new InvalidOperationException($"Qualified baseline requires {selection.ExpectedMeasurementCount} successful measurements; inspect retained reports.");
 }
-else BenchmarkSwitcher.FromAssembly(typeof(ScheduledSimulationBenchmarks).Assembly).Run(args);
+else
+{
+    // BenchmarkDotNet can return normally after a worker build timeout.
+    // Preserve interactive discovery, but fail closed for the workload filter.
+    var config=ManualConfig.Create(DefaultConfig.Instance);
+    config.BuildTimeout=TimeSpan.FromMinutes(10);
+    var reports=BenchmarkSwitcher.FromAssembly(typeof(ScheduledSimulationBenchmarks).Assembly)
+        .Run(args,config).SelectMany(summary=>summary.Reports).ToArray();
+    if(args.Contains("*ScheduledSimulationBenchmarks*") &&
+        (reports.Length!=2 || reports.Any(report=>!report.Success || report.ResultStatistics==null)))
+    {
+        Console.Error.WriteLine("Scheduled benchmark requires two successful measurements. Inspect retained reports.");
+        Environment.ExitCode=1;
+    }
+}

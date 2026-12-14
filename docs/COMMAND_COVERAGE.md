@@ -60,7 +60,11 @@ existing Release projects. AFL++ launchers require Linux and seconds in
 1..3600. Existing scripts retain their own corpus and output policies.
 Use isolated workspaces for concurrent runs. Success describes the child
 process exit. Check retained reports for measurements and campaign findings.
-There is no general undo. See [execution evidence](verification/overlap-c750a47.md).
+There is no general undo. See [editor evidence](verification/overlap-c750a47.md)
+and [Linux qualification of the 19 workload routes](verification/workloads-2fecac8.md).
+The scheduled benchmark filter now requires both measured cases. Failed
+worker builds and empty reports are errors. Use the evidence checker in
+tests/qualify-workloads.fsx to check a retained batch.
 
 ## Reuse decision
 
