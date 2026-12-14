@@ -57,7 +57,11 @@ and outputDirectory (existing). Use absolute paths and a trusted checkout.
 MCP uses sharphdl_demo_core and wraps the same object in request.
 Use the same convention for bench and fuzz names. Managed workloads run the
 existing Release projects. AFL++ launchers require Linux and seconds in
-1..3600. Existing scripts retain their own corpus and output policies.
+1..3600. A Windows caller can explicitly request `useWsl: true` to run the
+three Linux fuzzers with the default WSL distribution. The adapter needs
+bash, tar, dotnet 10 and AFL++ there. It copies trusted source to a fresh
+/tmp directory and prints the path. Keep space for source and findings.
+Existing scripts retain their own corpus and output policies.
 Use isolated workspaces for concurrent runs. Success describes the child
 process exit. Check retained reports for measurements and campaign findings.
 There is no general undo. See [editor evidence](verification/overlap-c750a47.md)
@@ -65,6 +69,7 @@ and [Linux qualification of the 19 workload routes](verification/workloads-2feca
 The scheduled benchmark filter now requires both measured cases. Failed
 worker builds and empty reports are errors. Use the evidence checker in
 tests/qualify-workloads.fsx to check a retained batch.
+For stdio MCP use [WorkloadReplay](verification/windows-mcp-6dbf7cb.md).
 
 ## Reuse decision
 

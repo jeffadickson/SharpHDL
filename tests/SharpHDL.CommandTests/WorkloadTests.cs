@@ -23,6 +23,29 @@ public sealed class WorkloadTests
     }
 
     [Fact]
+    public async Task Fuzz_requires_bounded_duration_and_explicit_Windows_opt_in()
+    {
+        var root=Directory.CreateTempSubdirectory();
+        try
+        {
+            var tools=root.CreateSubdirectory("tools");
+            File.WriteAllText(Path.Combine(tools.FullName,"run-z80-fuzz.sh"),"exit 99");
+            var fuzz=WorkloadCommands.All.Single(c=>c.Descriptor.Id=="sharphdl.fuzz.z80");
+            var path=Path.Combine(root.FullName,"evidence");
+            var request=new WorkloadRequest(root.FullName,path,UseWsl:true);
+            foreach(int seconds in new[]{0,3601})
+                Assert.Equal(ToolCommandStatus.InvalidInput,(await fuzz.InvokeAsync(request with {Seconds=seconds},default)).Status);
+            if(OperatingSystem.IsWindows())
+            {
+                Assert.Equal(ToolCommandStatus.InvalidInput,(await fuzz.InvokeAsync(request,default)).Status);
+                Assert.Equal(ToolCommandStatus.InvalidInput,(await fuzz.InvokeAsync(request with {UseWsl=false},default)).Status);
+            }
+            Assert.False(Directory.Exists(path));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task Editor_protocol_rejects_non_object_payloads()
     {
         Assert.Equal(30,EditorCommands.All.Count);

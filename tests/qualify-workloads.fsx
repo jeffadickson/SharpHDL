@@ -1,4 +1,4 @@
-// Run against retained ToolCli workloads output and per-workload results.
+// Run against retained ToolCli or WorkloadReplay inventories and results.
 // Keep raw evidence outside the tree. An unsuccessful attempt cannot be
 // silently replaced by a successful process without its own manifest.
 open System
@@ -25,13 +25,28 @@ let check (id:string) =
     require (str "operation" r=id && str "status" r="Success" && (prop "exitCode" r).GetInt32()=0) "Command failed"
     let manifest = prop "manifest" r
     require ((prop "exitCode" manifest).GetInt32()=0) "Process failed"
+    use disk = json (Path.Combine(folder,"ev","manifest.json"))
+    let saved = disk.RootElement
+    require (str "Status" saved="Success" && (prop "ExitCode" saved).GetInt32()=0) "Retained process failed"
+    for key in ["Executable";"ExecutableSha256";"WorkingDirectory";"Platform";"Runtime"] do
+        let camel = string (Char.ToLowerInvariant key[0]) + key.Substring(1)
+        require (str key saved=str camel manifest) ("Manifest mismatch: "+key)
+    let args key e = (prop key e).EnumerateArray() |> Seq.map (fun a -> a.GetString()) |> Seq.toArray
+    require (args "Arguments" saved=args "arguments" manifest) "Argument mismatch"
+    for stream in ["Stdout";"Stderr"] do
+        let key = stream+"Bytes"
+        let length = (prop key saved).GetInt64()
+        require (length=(prop (stream.ToLowerInvariant()+"Bytes") manifest).GetInt64()) ("Lost "+stream)
+        require (length=FileInfo(Path.Combine(folder,"ev",stream.ToLowerInvariant()+".bin")).Length) ("Truncated "+stream)
     let log = Path.Combine(folder,"ev","stdout.bin")
-    require (FileInfo(log).Length=(prop "stdoutBytes" manifest).GetInt64()) "Incomplete stdout"
     let stdout = File.ReadAllText log
     let has (s:string) = require (stdout.Contains(s,StringComparison.Ordinal)) ("Missing "+s)
     let artifacts =
-        Directory.EnumerateFiles(folder,"*.v",SearchOption.AllDirectories)
-        |> Seq.filter (fun p -> not (p.StartsWith(Path.Combine(folder,"ev")+string Path.DirectorySeparatorChar,StringComparison.Ordinal)))
+        // Avoid walking the large, private MSBuild output tree under ev.
+        Seq.append (Directory.EnumerateFiles(folder,"*.v"))
+            (Directory.EnumerateDirectories(folder)
+             |> Seq.filter (fun dir -> Path.GetFileName dir <> "ev")
+             |> Seq.collect (fun dir -> Directory.EnumerateFiles(dir,"*.v",SearchOption.AllDirectories)))
         |> Seq.filter (fun p -> FileInfo(p).Length>0L)
         |> Seq.toArray
     let hdl = artifacts.Length

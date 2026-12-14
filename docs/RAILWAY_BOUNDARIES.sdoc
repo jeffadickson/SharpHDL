@@ -59,6 +59,9 @@ without typed commands or MCP coverage until their adapters are implemented.
 Editor automation shall require explicit project selection for project
 operations and a trusted host. Campaign launchers shall report cancellation
 and distinguish invalid inputs from successful process completion.
+Windows invocation of Linux fuzz campaigns shall require explicit WSL
+selection. Workload replay shall check both captured streams against the
+retained process manifest and the command response.
 <<<
 
 [REQUIREMENT]

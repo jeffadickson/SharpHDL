@@ -4,10 +4,12 @@ namespace SharpHDL.Tooling;
 
 /// <summary>Run an existing demo, benchmark or Linux fuzz launcher in a trusted
 /// SharpHDL checkout. EvidenceDirectory must be fresh. OutputDirectory is
-/// required for generators. Fuzz budgets are in seconds.</summary>
+/// required for generators. Fuzz budgets are in seconds. On Windows,
+/// UseWsl explicitly permits running the Linux-only AFL++ engine in WSL.</summary>
 public sealed record WorkloadRequest(string Workspace, string EvidenceDirectory,
     string? OutputDirectory = null, int TimeoutMilliseconds = 600000,
-    int Seconds = 60, int Cycles = 200000, int Trials = 3, string? Rom = null);
+    int Seconds = 60, int Cycles = 200000, int Trials = 3, string? Rom = null,
+    bool UseWsl = false);
 
 /// <summary>Fixed workload adapters. No shell command strings or interactive
 /// BenchmarkDotNet selection. Native AOT is never requested.</summary>
@@ -48,12 +50,22 @@ public static class WorkloadCommands
         var args=new List<string>();
         if(spec.Id.StartsWith("fuzz.",StringComparison.Ordinal))
         {
-            if(!OperatingSystem.IsLinux())return Invalid("Run the AFL++ campaign from a Linux checkout.");
             var script=Path.Combine(root,"tools","run-"+spec.Project+"-fuzz.sh");
             if(!File.Exists(script)||request.Seconds is <1 or >3600)
                 return Invalid("Require the fuzz launcher and 1..3600 seconds.");
-            executable="bash";
-            args.AddRange([script,Number(request.Seconds)]);
+            if(OperatingSystem.IsWindows() && request.UseWsl)
+            {
+                if(!File.Exists(Path.Combine(root,"tools","run-wsl-fuzz.sh")))
+                    return Invalid("Missing WSL campaign adapter.");
+                executable="wsl.exe";
+                args.AddRange(["--cd",root,"--exec","bash","tools/run-wsl-fuzz.sh",spec.Project,Number(request.Seconds)]);
+            }
+            else if(OperatingSystem.IsLinux())
+            {
+                executable="bash";
+                args.AddRange([script,Number(request.Seconds)]);
+            }
+            else return Invalid("Use Linux or opt into UseWsl on Windows for AFL++.");
         }
         else
         {
