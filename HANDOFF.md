@@ -1,6 +1,22 @@
 # SharpHDL handoff
 
-## Dynamic CIL and tool qualification — 2026-12-14
+## Counted CIL overlap and command integration — 2026-12-14
+
+Started clean at c750a47. Keep CI off and Native AOT deferred.
+See [verification](docs/verification/overlap-c750a47.md),
+[loop admission and timing](docs/NEXT_HLS_MILESTONE.md) and
+[command coverage](docs/COMMAND_COVERAGE.md). Release counted reductions
+support optional LoopInitiationInterval, runtime bounds, shared banks,
+ordered fault retirement and stalls. The fixed placements do not cover
+arbitrary loop bodies or programmable multi-cycle operator profiles.
+Next extend dependency extraction beyond this grammar and test varied
+resource capacities. Keep the default sequential path compatible.
+
+87 MCP registrations include the editor bridge and workload launchers.
+Next exercise provider discovery inside VS Code, verify each workload
+with real inputs and check Linux editor transport separately.
+
+## Historical dynamic CIL and tool qualification — 2026-12-14
 
 See [follow-up evidence](docs/verification/loop-followup-521b20e.md).
 Keep CI disabled and Native AOT deferred. Both ExternalOptional tests now
