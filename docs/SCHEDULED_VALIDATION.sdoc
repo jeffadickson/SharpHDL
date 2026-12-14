@@ -10,7 +10,9 @@ CIL and overlapping counted reductions have separate bounded evidence.
 Counted reductions support dependency graphs with dedicated registered
 multiplier stages. Sequential block scheduling shall preserve control entries,
 trap ordering and live stack values under stalls, counting one enabled edge
-per issued group. Unified resource profiles remain open.
+per issued group. Report nested natural loops by dominating header and
+merge their latches without assuming all cycles are single-entry.
+Unified resource profiles remain open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
 

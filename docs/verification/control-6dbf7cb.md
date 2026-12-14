@@ -18,3 +18,13 @@ First run passed 32, failed 0, skipped 0. Coverlet across loaded assemblies
 1122/24959 lines and 1185/16910 branches. Choose used seed 7741, 32 inputs,
 all eight selector values, overflow wrapping, a stalled edge every four clocks
 and fewer enabled edges than instruction timing in every case.
+
+## Nested loops
+
+ControlFlow.NaturalLoops lazily computes dominators on the existing canonical
+graph. Backedges to the same dominating header form one loop. Body membership
+counts give one-based header depths. Multi-entry cycles remain in LoopComponents.
+The grouped state machine preserves inner and outer headers. No unrolling or
+new memory parallelism is assumed. The same filter passed 34/34, zero skips
+(1210/25000 lines, 1265/16950 branches), including 16 nested trip-count pairs,
+break, continue, zero trips, shared latches, unreachable and irreducible cycles.

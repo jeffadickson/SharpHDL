@@ -49,6 +49,50 @@ public sealed class ControlScheduleTests
         return ((uint)m.ReadOutput("result"), edges);
     }
 
+    /// <summary>Two dynamic trip counts, a skipped update and a data dependent exit.</summary>
+    public static uint Nested(uint rows, uint columns)
+    {
+        uint total = 0xfffffff1;
+        for (uint i = 0; i < rows; i++)
+        {
+            for (uint j = 0; j < columns; j++)
+            {
+                if (i == j) continue;
+                if (j > i + 2) break;
+                total = (total + i) * (j + 3);
+            }
+            total = total * 17 + i;
+        }
+        return total;
+    }
+
+    [Fact]
+    public void Nested_dynamic_latches_share_one_component_but_keep_two_headers()
+    {
+        var nested = Compile(nameof(Nested), new() { Stallable = true, ControlFlowBlockSize = 6 });
+        Assert.Single(nested.ControlFlow.LoopComponents);
+        var loops = nested.ControlFlow.NaturalLoops.OrderBy(l => l.Depth).ToArray();
+        Assert.Equal(new[] { 1, 2 }, loops.Select(l => l.Depth));
+        Assert.All(loops[1].Body, offset => Assert.Contains(offset, loops[0].Body));
+        Assert.All(loops, loop => Assert.Contains(loop.Header, nested.StateOffsets.Values));
+        foreach (uint rows in new uint[] { 0, 1, 3, 5 })
+            foreach (uint cols in new uint[] { 0, 1, 4, 8 })
+                Assert.Equal(Nested(rows, cols), Run(nested, rows, cols).Value);
+    }
+
+    [Fact]
+    public void Multiple_latches_merge_but_multi_entry_cycles_and_dead_code_do_not()
+    {
+        var graph = HLS.InstructionControlFlow.Analyze(new Dictionary<int,IReadOnlyList<int>>
+        {
+            [10] = [10], [5] = [4], [4] = [5], [3] = [1], [2] = [1],
+            [1] = [1,2,3,4,5], [0] = [1]
+        });
+        var loop = Assert.Single(graph.NaturalLoops);
+        Assert.Equal(new[] { 1, 2, 3 }, loop.Latches);
+        Assert.Equal(loop.Latches, loop.Body);
+    }
+
     [Theory]
     [InlineData(0, null)]
     [InlineData(17, null)]

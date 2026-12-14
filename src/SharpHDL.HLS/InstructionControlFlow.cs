@@ -5,6 +5,9 @@ using QuikGraph.Algorithms.Search;
 
 namespace SharpHDL.HLS;
 
+/// <summary>Natural loop with all backedge sources for one dominating header. Depth starts at one.</summary>
+public sealed record InstructionLoop(int Header, IReadOnlyList<int> Latches, IReadOnlyList<int> Body, int Depth);
+
 /// <summary>
 /// Immutable instruction-flow analysis with canonical ordering, independent of
 /// dictionary insertion order. Edges describe possible control flow, not timing
@@ -26,6 +29,7 @@ public sealed class InstructionControlFlow
         ReachableOffsets = Array.AsReadOnly(reachable);
         StrongComponents = Array.AsReadOnly(components);
         LoopComponents = Array.AsReadOnly(loops);
+        natural = new Lazy<IReadOnlyList<InstructionLoop>>(FindNaturalLoops);
     }
 
     /// <summary>Entry instruction's original nonnegative IL byte offset.</summary>
@@ -40,6 +44,73 @@ public sealed class InstructionControlFlow
     public IReadOnlyList<IReadOnlyList<int>> LoopComponents { get; }
     /// <summary>Whether a reachable cycle exists; does not imply nontermination for runtime data.</summary>
     public bool HasReachableLoops => LoopComponents.Count != 0;
+
+    private readonly Lazy<IReadOnlyList<InstructionLoop>> natural;
+
+    /// <summary>Reachable natural loops by header. Multi-entry cycles can lack a natural header.</summary>
+    public IReadOnlyList<InstructionLoop> NaturalLoops => natural.Value;
+
+    private IReadOnlyList<InstructionLoop> FindNaturalLoops()
+    {
+        if (!HasReachableLoops) return Array.Empty<InstructionLoop>();
+        var pred = ReachableOffsets.ToDictionary(v => v, _ => new List<int>());
+        foreach (int u in ReachableOffsets)
+            foreach (int v in Successors[u]) pred[v].Add(u);
+
+        // Iterative DFS avoids consuming the CLR stack on long chains.
+        var seen = new HashSet<int>();
+        var work = new Stack<(int Vertex, bool Exit)>();
+        var order = new List<int>();
+        work.Push((EntryOffset, false));
+        while (work.TryPop(out var item))
+        {
+            if (item.Exit) order.Add(item.Vertex);
+            else if (seen.Add(item.Vertex))
+            {
+                work.Push((item.Vertex, true));
+                foreach (int v in Successors[item.Vertex]) work.Push((v, false));
+            }
+        }
+        order.Reverse();
+        var rank = order.Index().ToDictionary(p => p.Item, p => p.Index);
+        var parent = new Dictionary<int,int> { [EntryOffset] = EntryOffset };
+        // Cooper-Harvey-Kennedy: intersect known dominator chains in reverse
+        // postorder until joins (including irreducible cycles) stabilize.
+        int Intersect(int a, int b)
+        {
+            while (a != b)
+                if (rank[a] > rank[b]) a = parent[a]; else b = parent[b];
+            return a;
+        }
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (int v in order.Skip(1))
+            {
+                int common = pred[v].Where(parent.ContainsKey).Aggregate(Intersect);
+                if (parent.TryGetValue(v, out int old) && old == common) continue;
+                parent[v] = common;
+                changed = true;
+            }
+        } while (changed);
+
+        var loops = new List<InstructionLoop>();
+        var depths = ReachableOffsets.ToDictionary(v => v, _ => 0);
+        foreach (int header in ReachableOffsets)
+        {
+            var tails = pred[header].Where(t => rank[t] >= rank[header] && Intersect(t,header) == header).ToArray();
+            if (tails.Length == 0) continue;
+            // Union all latches, stopping at the header so preheaders stay out.
+            var body = new HashSet<int> { header };
+            var pending = new Stack<int>(tails);
+            while (pending.TryPop(out int v))
+                if (body.Add(v)) foreach (int p in pred[v]) pending.Push(p);
+            foreach (int v in body) depths[v]++;
+            loops.Add(new(header, Array.AsReadOnly(tails), Array.AsReadOnly(body.Order().ToArray()), 0));
+        }
+        return Array.AsReadOnly(loops.Select(loop => loop with { Depth = depths[loop.Header] }).ToArray());
+    }
 
     /// <summary>
     /// Validate and snapshot a directed instruction graph, then compute reachability
