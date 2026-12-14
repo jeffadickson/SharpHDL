@@ -5,8 +5,9 @@ TITLE: Scheduled machine compiler boundary requirements
 UID: SCHED-AUTO-001
 TITLE: Unified memory-aware automatic HLS scheduling
 STATEMENT: >>>
-Priority: P1. Status: partial. Static expression loops and sequential dynamic
-CIL have separate bounded evidence. Unified scheduling remains open.
+Priority: P1. Status: partial. Static expression loops, sequential dynamic
+CIL and overlapping counted reductions have separate bounded evidence.
+General scheduling with unified resource profiles remains open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
 

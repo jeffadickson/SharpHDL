@@ -3,6 +3,31 @@
 ## Goal
 Extend the existing CIL → Core IR → elastic RTL flow beyond stateless single-input expression graphs, without bypassing Core IR or regressing the legacy RTL backend.
 
+## Opt-in counted reductions (2026-12-14)
+
+Pass `new SequentialOptions { LoopInitiationInterval = 1, Stallable = true }`
+to `CilCompiler.BuildScheduledSequential` with an optimized static method like
+`LoopPipelineTests.Dot`. Supply physical memory depths, initial data and
+parameter aliases as in that test. The compiler accepts one or two uint arrays,
+optional uint start and uint count. It checks the complete instruction
+sequence for a zero-initialized uint accumulator, unsigned unit-step loop,
+one read at start+i (or i), optional second read at i, and optional write of
+the reduced value plus 0..8 to the first address. Supported binary operations
+are unchecked add, subtract, multiply, and bitwise AND, OR and XOR.
+Other shapes, including unoptimized debug control flow, can be rejected.
+Leave the objective unset for the existing sequential scheduler.
+
+The schedule uses one clock, one-cycle arithmetic and single-port synchronous
+RAM. The smallest legal II for the selected stages is searched from the port
+bound. The goal is an upper target. Inspect LoopSchedule.Diagnostic when it
+is missed. Identical reads from one physical bank can share a word. A runtime
+base can cause a later coefficient read to observe an earlier write, so those
+shared-bank iterations serialize. ExecutionEdges counts enabled edges after
+acceptance, excluding faults and timeout. advance freezes the whole pipeline.
+An invalid access stops issue, allows preceding writes to retire and returns
+zero with fault_il. Timeout aborts uncommitted effects. Reset discards tokens
+and retains committed RAM. See [verification](verification/overlap-c750a47.md).
+
 ## Unified automatic scheduling follow-up (2026-12-03)
 
 [SCHED-AUTO-001](SCHEDULED_VALIDATION.sdoc) is the authoritative **partial**

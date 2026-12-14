@@ -26,6 +26,10 @@ namespace SharpHDL
         /// <summary>Scheduled backend only. Add an advance input that gates
         /// acceptance, instruction execution, timeout accounting and stores.</summary>
         public bool Stallable { get; init; }
+        /// <summary>Request a counted-loop pipeline with this maximum initiation
+        /// interval in enabled edges. Null preserves the sequential backend.
+        /// An infeasible goal is reported on the returned loop schedule.</summary>
+        public int? LoopInitiationInterval { get; init; }
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler

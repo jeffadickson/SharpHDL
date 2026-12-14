@@ -22,6 +22,8 @@ namespace SharpHDL
         }
         /// <summary>Executable, backend-neutral scheduled hardware.</summary>
         public ScheduledHardwareDesign Design { get; }
+        /// <summary>Checked modulo schedule for an explicitly requested loop pipeline.</summary>
+        public CilLoopSchedule? LoopSchedule { get; internal init; }
         /// <summary>Original CIL method; never executed by the compiler.</summary>
         public MethodInfo Method { get; }
         /// <summary>Validated original instruction graph, including canonical reachable cycles.</summary>
@@ -103,6 +105,8 @@ namespace SharpHDL
             try { flow=InstructionControlFlow.Analyze(successors); }
             catch(ArgumentException error) { throw Error(method,0,error.Message); }
             var typedStacks=ValidateRefinedScheduledStack(method,list,flow,ramPlans);
+            if(o.LoopInitiationInterval is int goal)
+                return PipelineCountedLoop(method,name,o,list,flow,ramPlans,goal);
             var heights=typedStacks.ToDictionary(p=>p.Key,p=>p.Value.Length);
             int maxStack=heights.Values.Max();
             var b=new ScheduledMachineBuilder(name);var start=b.Input("start",1);
