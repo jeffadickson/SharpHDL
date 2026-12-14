@@ -6,12 +6,13 @@ open SharpHDL.RTL
 open SharpHDL.UnitTests
 let output = fsi.CommandLineArgs[1]
 if not (Directory.Exists output) then invalidArg "output" "Select an existing output directory."
-for name in ["Dot";"Feedback"] do
+for name in ["Dot";"Feedback";"Polynomial";"Hash"] do
     let methodInfo = typeof<LoopPipelineTests>.GetMethod(name)
     let init = Dictionary<int,bigint[]>()
     init.Add(0,[|3I;5I;7I;11I;13I|])
-    init.Add(1,[|17I;19I;23I;29I;31I|])
-    let opts = SequentialOptions(MemoryDepth=5,InitialMemories=init,Stallable=true,LoopInitiationInterval=System.Nullable 1)
+    if name <> "Hash" then init.Add(1,[|17I;19I;23I;29I;31I|])
+    let latency = if name = "Polynomial" || name = "Hash" then 3 else 1
+    let opts = SequentialOptions(MemoryDepth=5,InitialMemories=init,Stallable=true,LoopInitiationInterval=System.Nullable 1,LoopMultiplyLatency=latency)
     let c = CilCompiler.BuildScheduledSequential(methodInfo,name,opts)
     let d = c.Design
     printfn "%s II %d depth %d" name c.LoopSchedule.AchievedII c.LoopSchedule.Depth

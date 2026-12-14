@@ -105,6 +105,8 @@ namespace SharpHDL
             try { flow=InstructionControlFlow.Analyze(successors); }
             catch(ArgumentException error) { throw Error(method,0,error.Message); }
             var typedStacks=ValidateRefinedScheduledStack(method,list,flow,ramPlans);
+            if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
+                throw Error(method,0,"LoopMultiplyLatency requires LoopInitiationInterval.");
             if(o.LoopInitiationInterval is int goal)
                 return PipelineCountedLoop(method,name,o,list,flow,ramPlans,goal);
             var heights=typedStacks.ToDictionary(p=>p.Key,p=>p.Value.Length);

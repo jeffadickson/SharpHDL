@@ -36,6 +36,22 @@ public sealed class LoopPipelineTests
         return sum;
     }
 
+    /// <summary>Unequal paths, multiple multiplies and an induction operand.</summary>
+    public static uint Polynomial(uint[] a,uint[] b,uint count)
+    {
+        uint sum=0;
+        for(uint i=0;i<count;i++) sum+=((a[i]*17u+i)^(b[i]+9u))*31u;
+        return sum;
+    }
+
+    /// <summary>The accumulator must finish multiplying before the next iteration consumes it.</summary>
+    public static uint Hash(uint[] a,uint count)
+    {
+        uint sum=0;
+        for(uint i=0;i<count;i++) sum=(sum^a[i])*16777619u;
+        return sum;
+    }
+
 #if DEBUG
     [Fact]
     public void Unoptimized_control_flow_is_diagnosed()
@@ -45,6 +61,58 @@ public sealed class LoopPipelineTests
             new SequentialOptions{MemoryDepth=4,LoopInitiationInterval=1}));
     }
 #else
+    [Theory]
+    [InlineData(false,1)]
+    [InlineData(false,3)]
+    [InlineData(false,8)]
+    [InlineData(true,1)]
+    [InlineData(true,3)]
+    [InlineData(true,8)]
+    public void Arithmetic_graph_tracks_data_and_recurrences(bool hash,int latency)
+    {
+        var rng=new Random(121416);
+        uint[] Words()=>Enumerable.Range(0,17).Select(_=>(uint)rng.NextInt64(1L<<32)).ToArray();
+        uint[] a=Words(),b=Words();
+        var memories=new Dictionary<int,BigInteger[]>{{0,a.Select(x=>(BigInteger)x).ToArray()}};
+        if(!hash) memories.Add(1,b.Select(x=>(BigInteger)x).ToArray());
+        var method=typeof(LoopPipelineTests).GetMethod(hash?nameof(Hash):nameof(Polynomial))!;
+        var c=CilCompiler.BuildScheduledSequential(method,"Arithmetic",new SequentialOptions {
+            MemoryDepth=a.Length,InitialMemories=memories,LoopInitiationInterval=1,
+            LoopMultiplyLatency=latency,Stallable=true});
+        var schedule=c.LoopSchedule!;
+        Assert.Equal(hash?latency+1:1,schedule.AchievedII);
+        Assert.Equal(hash?latency+2:2*latency+4,schedule.Depth);
+        if(hash) Assert.Contains("recurrence",schedule.Diagnostic);
+        var d=c.Design;
+        var sim=new HardwareGraphMachine(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories);
+        sim.Reset();
+        foreach(uint count in new uint[]{0,1,17,18,7})
+        {
+            sim.SetInput(hash?"arg1":"arg2",count);
+            sim.SetInput("start",1);sim.SetInput("advance",1);sim.Tick();sim.SetInput("start",0);
+            int edges=0;
+            for(int t=0;t<1000 && sim.ReadOutput("done")==0;t++)
+            {
+                int advance=rng.Next(2);
+                sim.SetInput("advance",advance);sim.Tick();edges+=advance;
+            }
+            Assert.Equal(schedule.ExecutionEdges(count),edges);
+            Assert.Equal(1,(int)sim.ReadOutput("done"));
+            Assert.Equal(count>17?1:0,(int)sim.ReadOutput("fault"));
+            Assert.Equal(count>17?0u:hash?Hash(a,count):Polynomial(a,b,count),(uint)sim.ReadOutput("result"));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public void Invalid_pipeline_depth_fails_before_lowering(int depth)
+    {
+        var method=typeof(LoopPipelineTests).GetMethod(nameof(Hash))!;
+        Assert.Throws<ArgumentOutOfRangeException>(()=>CilCompiler.BuildScheduledSequential(method,"Bad",
+            new SequentialOptions{LoopInitiationInterval=1,LoopMultiplyLatency=depth}));
+    }
+
     [Fact]
     public void Identical_reads_forward_and_timeout_does_not_poison_next_transaction()
     {

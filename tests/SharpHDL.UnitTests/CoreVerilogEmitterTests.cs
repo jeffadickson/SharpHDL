@@ -14,6 +14,18 @@ namespace SharpHDL.UnitTests;
 public sealed class CoreVerilogEmitterTests
 {
     [Fact]
+    public void Narrow_multiplier_digit_is_explicitly_zero_extended()
+    {
+        var b=new ScheduledMachineBuilder("Digit");
+        var word=b.Input("word",32);
+        b.State("idle").Transition("idle");
+        b.Output("digit",word.Resize(11).Resize(32));
+        var d=b.Lower();
+        var rtl=CoreVerilogEmitter.Emit(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories,"Digit");
+        Assert.Contains("{21'd0, ",rtl);
+    }
+
+    [Fact]
     public void Native_backend_emits_real_registered_elastic_pipeline()
     {
         var module=new Module("CoreRtlTest");

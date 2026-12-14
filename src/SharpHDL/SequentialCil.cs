@@ -30,6 +30,9 @@ namespace SharpHDL
         /// interval in enabled edges. Null preserves the sequential backend.
         /// An infeasible goal is reported on the returned loop schedule.</summary>
         public int? LoopInitiationInterval { get; init; }
+        /// <summary>One to eight registered partial-product stages per unsigned
+        /// multiply in an overlapping loop. Each stage accepts a word per edge.</summary>
+        public int LoopMultiplyLatency { get; init; } = 1;
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler
@@ -61,6 +64,8 @@ namespace SharpHDL
         public static Module BuildSequential(MethodInfo method,string name,SequentialOptions options=null)
         {
             var o=options??new SequentialOptions();var ps=method.GetParameters();var body=method.GetMethodBody();
+            if(o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1)
+                throw Error(method,0,"Loop scheduling requires BuildScheduledSequential.");
             if(o.MemoryDepths?.Count>0||o.InitialMemories?.Count>0||o.RamAliases?.Count>0)throw Error(method,0,"Per-RAM binding options require the scheduled backend.");
             if(o.MaxCycles<1||o.MaxCycles>1000000||o.MaxInstructions<1||o.MaxInstructions>4096)throw new ArgumentException("Invalid sequential limits.");
             if(!method.IsStatic||method.ContainsGenericParameters||body==null||body.ExceptionHandlingClauses.Count!=0||!Supported(method.ReturnType)||PackedLayout.IsRecord(method.ReturnType))throw Error(method,0,"Sequential methods require a scalar result, a static CIL body and no exception handlers.");

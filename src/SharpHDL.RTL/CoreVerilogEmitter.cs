@@ -169,8 +169,11 @@ public static class CoreVerilogEmitter
                 case HardwareOperation.Resize:
                     // Spell out low-bit truncation. In particular RAM indices
                     // are narrowed only after the full-width bounds check.
-                    rhs=byId[n.Operands[0]].Type.Width>n.Type.Width
-                        ? A(0)+Range(n.Type.Width) : A(0);
+                    // Explicit zero fill also keeps multiplier digits unsigned
+                    // and avoids relying on implicit Verilog width expansion.
+                    int extension=n.Type.Width-byId[n.Operands[0]].Type.Width;
+                    rhs=extension<0 ? A(0)+Range(n.Type.Width)
+                        : extension==0 ? A(0) : "{"+extension+"'d0, "+A(0)+"}";
                     break;
                 case HardwareOperation.SignExtend:rhs="$signed("+A(0)+")";break;
                 case HardwareOperation.Concat:rhs="{"+A(0)+", "+A(1)+"}";break;

@@ -21,6 +21,8 @@ public sealed record CilLoopSchedule(int RequestedII, int AchievedII, int Depth,
 
 public static partial class CilCompiler
 {
+    private sealed record LoopExpression(string Id,Instruction Op,string Left,string Right,int Latency);
+
     // Recognize the complete method, including branch targets and local types.
     // Matching only the body could silently discard a prologue or a second exit.
     private static ScheduledCilCompilation PipelineCountedLoop(MethodInfo method, string name,
@@ -43,7 +45,7 @@ public static partial class CilCompiler
         if (n is < 1 or > 2 || method.ReturnType != typeof(uint) ||
             !method.GetParameters().Select(p=>p.ParameterType).SequenceEqual(
                 Enumerable.Repeat(typeof(uint[]),n).Concat(Enumerable.Repeat(typeof(uint),hasOrigin ? 2 : 1))) ||
-            locals.Count is < 2 or > 3 || locals.Any(l=>l.LocalType != typeof(uint))) throw Reject();
+            locals.Count is < 2 or > 4 || locals.Any(l=>l.LocalType != typeof(uint))) throw Reject();
         Take("ldc.i4.0"); Take("stloc.0"); Take("ldc.i4.0"); Take("stloc.1");
         var jump = Take("br","br.s");
         int header = Peek().Offset;
@@ -55,18 +57,67 @@ public static partial class CilCompiler
         }
         bool cached = hasOrigin && Peek().Name == "ldarg."+n;
         if (cached) { Index(); Take("stloc.2"); }
-        Take("ldloc.0"); Take("ldarg.0");
-        if (cached) Take("ldloc.2"); else Index();
-        var first = Take("ldelem.u4");
-        Instruction? second = null, combine = null;
+        // Translate stack values to SSA names. A temporary can feed several
+        // consumers, each of which must see the same iteration's value.
+        if (o.LoopMultiplyLatency is < 1 or > 8)
+            throw new ArgumentOutOfRangeException(nameof(o.LoopMultiplyLatency));
+        var stack = new Stack<string>();
+        var temps = new Dictionary<int,string>();
+        var nodes = new List<LoopExpression>();
+        var literals = new Dictionary<string,uint>();
+        Instruction? first = null, second = null;
         string[] binary = ["add","sub","mul","and","or","xor"];
-        if (n == 2)
+        string Pop() => stack.Count > 0 ? stack.Pop() : throw Reject();
+        while (Peek().Name != "stloc.0")
         {
-            Take("ldarg.1"); Take("ldloc.1");
-            second = Take("ldelem.u4");
-            combine = Take(binary);
+            var ins = Peek();
+            if (ins.Name == "ldarg.0")
+            {
+                if (first != null) throw Reject();
+                Take("ldarg.0");
+                if (cached) Take("ldloc.2"); else Index();
+                first = Take("ldelem.u4");
+                stack.Push("left");
+            }
+            else if (ins.Name == "ldarg.1" && n == 2 && first != null && second == null)
+            {
+                Take("ldarg.1"); Take("ldloc.1");
+                second = Take("ldelem.u4");
+                stack.Push("right");
+            }
+            else if (ins.Name is "ldloc.0" or "ldloc.1")
+            {
+                stack.Push(Take(ins.Name).Name == "ldloc.0" ? "acc" : "iteration");
+            }
+            else if (ins.Name is "ldloc.2" or "ldloc.3" or "stloc.2" or "stloc.3")
+            {
+                int local = ins.Name[^1]-'0';
+                if (cached && local == 2) throw Reject();
+                Take(ins.Name);
+                if (ins.Name[0]=='s') temps[local]=Pop();
+                else stack.Push(temps.TryGetValue(local,out var value) ? value : throw Reject());
+            }
+            else if (ins.Name.StartsWith("ldc.i4",StringComparison.Ordinal))
+            {
+                Take(ins.Name);
+                int value = ins.Name switch {
+                    "ldc.i4.m1" => -1, "ldc.i4" or "ldc.i4.s" => (int)ins.Operand,
+                    _ => ins.Name[^1]-'0' };
+                string key = "literal_"+ins.Offset;
+                literals.Add(key,unchecked((uint)value));
+                stack.Push(key);
+            }
+            else
+            {
+                var op = Take(binary);
+                string right = Pop(), left = Pop();
+                if (nodes.Count >= 16) throw Reject();
+                string id = Peek().Name=="stloc.0" ? "sum" : nodes.Count==0 ? "term" : "op_"+nodes.Count;
+                nodes.Add(new(id,op,left,right,op.Name=="mul"?o.LoopMultiplyLatency:1));
+                stack.Push(id);
+            }
         }
-        var reduce = Take(binary);
+        if (first==null || (n==2 && second==null) || stack.Count!=1 || Pop()!="sum") throw Reject();
         Take("stloc.0");
         Instruction? store = null;
         int increment = 0;
@@ -97,13 +148,28 @@ public static partial class CilCompiler
         // word when aliased. Forward it and remove the redundant reservation.
         bool forward = shared && !hasOrigin;
         bool serialize = shared && !forward && store != null;
-        int termAt = shared && !forward ? 2 : 1;
-        int sumAt = termAt + (combine == null ? 0 : 1);
-        int writeAt = sumAt + 1;
-        // A read and store cannot use the same single-port slot. Delay
-        // writeback to the next odd slot to retain the optimal II of two.
-        if (store != null && !serialize && writeAt % 2 == 0) writeAt++;
-        int last = store == null ? sumAt : writeAt;
+        var ready = new Dictionary<string,int>(StringComparer.Ordinal) {
+            ["left"]=1, ["right"]=shared && !forward ? 2 : 1, ["acc"]=0, ["iteration"]=0 };
+        foreach (var key in literals.Keys) ready.Add(key,0);
+        int accRead = int.MaxValue;
+        foreach (var node in nodes)
+        {
+            // Issue no arithmetic before cycle one so every value has a
+            // matching valid/error token, including constant-only subtrees.
+            int at = Math.Max(1,Math.Max(ready[node.Left],ready[node.Right]));
+            if (node.Left=="acc" || node.Right=="acc") accRead=Math.Min(accRead,at);
+            ready.Add(node.Id,at+node.Latency);
+        }
+        if (accRead==int.MaxValue) throw Reject();
+        int commit = ready["sum"]-1;
+        if (ready.Values.Max()>commit+1) throw Reject();
+        int writeAt = commit+1;
+        // A later read of the accumulator in the same iteration must sample
+        // the old value. The first such read sets the recurrence lower bound.
+        int recurrence = commit+1-accRead;
+        int bound = Math.Max(recurrence,store!=null || (shared && !forward) ? 2 : 1);
+        if (store!=null && !serialize && writeAt%bound==0) writeAt++;
+        int last = store==null ? commit : writeAt;
         var ops = new List<LoopOperation>();
         var cycles = new Dictionary<string,int>(StringComparer.Ordinal);
         var offsets = new Dictionary<string,int>(StringComparer.Ordinal);
@@ -115,7 +181,7 @@ public static partial class CilCompiler
                 "mul"=>HardwareOperation.Multiply, "sub"=>HardwareOperation.Subtract,
                 "and"=>HardwareOperation.And, "or"=>HardwareOperation.Or, "xor"=>HardwareOperation.Xor,
                 "add"=>HardwareOperation.Add, _=>throw Reject() };
-            ops.Add(new(id,kind,32,1,resource,inputs));
+            ops.Add(new(id,kind,32,ins.Name=="mul"?o.LoopMultiplyLatency:1,resource,inputs));
             cycles.Add(id,cycle); offsets.Add(id,ins.Offset); caps[resource]=1;
         }
         Place("left",first,0,"data");
@@ -123,15 +189,21 @@ public static partial class CilCompiler
         {
             if (forward) offsets.Add("right",second.Offset);
             else Place("right",second,shared?1:0,shared?"data":"coeff");
-            Place("term",combine!,termAt,"termUnit","left",forward?"left":"right");
         }
-        Place("sum",reduce,sumAt,"accumulator",combine == null?"left":"term");
+        foreach (var node in nodes)
+        {
+            string[] inputs = new[]{node.Left,node.Right}
+                .Where(id=>id!="acc" && id!="iteration" && !literals.ContainsKey(id))
+                .Select(id=>forward && id=="right"?"left":id).ToArray();
+            Place(node.Id,node.Op,ready[node.Id]-node.Latency,node.Id+"Unit",inputs);
+        }
         if (store != null) Place("write",store,writeAt,"data","sum");
-        var deps = new List<LoopDependence>{new("sum","sum",1,"RAW","accumulator")};
+        var deps = nodes.Where(x=>x.Left=="acc" || x.Right=="acc")
+            .Select(x=>new LoopDependence("sum",x.Id,1,"RAW","accumulator")).ToList();
         if (serialize) deps.Add(new("write","left",1,"RAW","unknown cross-iteration alias"));
         // Search from the physical port lower bound. The validator checks
         // modulo occupancy as well as the distance-one recurrences.
-        int ii = ops.GroupBy(x=>x.Resource).Max(g=>g.Count());
+        int ii = Math.Max(bound,ops.GroupBy(x=>x.Resource).Max(g=>g.Count()));
         while (ii <= last+1 && !ModuloScheduleValidator.Validate(ops,deps,caps,ii,cycles)) ii++;
         if (ii > last+1) throw Error(method,header,"No legal modulo reservation table.");
         // Keep logical read provenance in the report only. The reservation
@@ -140,13 +212,14 @@ public static partial class CilCompiler
         var report = new CilLoopSchedule(goal,ii,last+1,shared?1:n,
             new ReadOnlyDictionary<string,int>(cycles),new ReadOnlyDictionary<string,int>(offsets),
             ii <= goal ? null : serialize ? "Store-to-load alias requires retirement before reissue."
-                                         : "Single-port RAM capacity limits issue.");
-        return LowerCountedLoop(method,name,o,flow,banks,report,first,second,combine,reduce,store,increment);
+                                         : recurrence>goal ? "Accumulator recurrence limits issue." : "Single-port RAM capacity limits issue.");
+        return LowerCountedLoop(method,name,o,flow,banks,report,first,second,nodes,ready,literals,store,increment);
     }
 
     private static ScheduledCilCompilation LowerCountedLoop(MethodInfo method,string name,SequentialOptions o,
         InstructionControlFlow flow,ScheduledRamPlan[] banks,CilLoopSchedule plan,Instruction first,
-        Instruction? second,Instruction? combine,Instruction reduce,Instruction? store,int increment)
+        Instruction? second,List<LoopExpression> nodes,Dictionary<string,int> ready,
+        Dictionary<string,uint> literals,Instruction? store,int increment)
     {
         var b = new ScheduledMachineBuilder(name);
         ScheduledValue K(int x)=>b.Constant(32,x);
@@ -166,7 +239,6 @@ public static partial class CilCompiler
         var ram=b.Memory("data",32,banks[0].Depth,banks[0].Initial);
         var rhs=n==1 || plan.Banks==1 ? ram : b.Memory("data_arg1",32,banks[1].Depth,banks[1].Initial);
         var x=b.Register("left_word",32); var y=b.Register("right_word",32);
-        var term=b.Register("term_word",32);
         var idle=b.State("idle");
         var slots=Enumerable.Range(0,plan.AchievedII).Select(i=>b.State("slot_"+i)).ToArray();
         int last=plan.Depth-1;
@@ -192,7 +264,37 @@ public static partial class CilCompiler
         ScheduledValue Apply(Instruction op,ScheduledValue a,ScheduledValue c)=>op.Name switch {
             "add"=>a.Add(c),"sub"=>a.Subtract(c),"mul"=>a.Multiply(c),
             "and"=>a.And(c),"or"=>a.Or(c),"xor"=>a.Xor(c),_=>throw Error(method,op.Offset,"Unsupported operator.") };
-        int sumAt=plan.Cycles["sum"];
+        // Cache register chains by producer. A fan-out to consumers at
+        // different depths taps the same delay line at different stages.
+        var sources = new Dictionary<string,ScheduledValue> {
+            ["left"]=x.Value, ["right"]=forward?x.Value:y.Value };
+        var iteration = b.Register("iteration",32);
+        sources.Add("iteration",iteration.Value);
+        var chains = new Dictionary<string,ScheduledRegister[]>();
+        foreach (string id in sources.Keys.Concat(nodes.Select(node=>node.Id)))
+        {
+            int startAt = id=="iteration" ? 1 : ready[id];
+            int through = nodes.Where(node=>node.Left==id || node.Right==id)
+                .Select(node=>plan.Cycles[node.Id]).DefaultIfEmpty(startAt).Max();
+            int length = Math.Max(0,through-startAt);
+            chains.Add(id,Enumerable.Range(0,length).Select(i=>b.Register(id+"_delay_"+i,32)).ToArray());
+        }
+        var stages = nodes.ToDictionary(node=>node.Id,node=>Enumerable.Range(0,node.Latency)
+            .Select(i=>b.Register(node.Id+"_stage_"+i,32)).ToArray());
+        foreach (var node in nodes) sources.Add(node.Id,stages[node.Id][^1].Value);
+        ScheduledValue Operand(string id,int at)
+        {
+            if (id=="acc") return acc.Value;
+            if (literals.TryGetValue(id,out uint value)) return b.Constant(32,value);
+            int delay = at-(id=="iteration"?1:ready[id]);
+            return delay==0?sources[id]:chains[id][delay-1].Value;
+        }
+        // Each multiplier stage consumes a disjoint slice of the right
+        // operand. Pipeline both inputs alongside the partial product.
+        var products = nodes.Where(node=>node.Latency>1).ToDictionary(node=>node.Id,node=>
+            Enumerable.Range(1,node.Latency-1).Select(i=>(
+                A:b.Register(node.Id+"_a_"+i,32),B:b.Register(node.Id+"_b_"+i,32))).ToArray());
+        int commit=ready["sum"]-1;
         for(int slot=0;slot<slots.Length;slot++)
         {
             var s=slots[slot];
@@ -222,17 +324,44 @@ public static partial class CilCompiler
             ScheduledValue Enabled(int at)=>valid[at-1].Value.And(error[at-1].Value.Equal(zero)).And(live);
             if(second!=null && plan.Banks==1 && !forward && slot==1)
                 s.Read(rhs,index.Value.Subtract(one).Resize(banks[1].AddressWidth),y,Enabled(1));
-            if(combine!=null && slot==plan.Cycles["term"]%slots.Length)
-                s.Assign(term,Apply(combine,x.Value,forward?x.Value:y.Value),Enabled(plan.Cycles["term"]));
-            if(slot==sumAt%slots.Length)
+            s.Assign(iteration,index.Value);
+            foreach (var (id,chain) in chains)
+                for (int i=0;i<chain.Length;i++)
+                    s.Assign(chain[i],i==0?sources[id]:chain[i-1].Value);
+            foreach (var node in nodes)
             {
-                var next=Apply(reduce,acc.Value,combine==null?x.Value:term.Value);
-                s.Assign(acc,next,Enabled(sumAt));
-                if(store!=null) s.Assign(payload[sumAt],next);
+                int at=plan.Cycles[node.Id];
+                for(int stage=0;stage<node.Latency;stage++)
+                {
+                    int cycle=at+stage;
+                    if(slot!=cycle%slots.Length) continue;
+                    var a=stage==0?Operand(node.Left,at):products[node.Id][stage-1].A.Value;
+                    var c=stage==0?Operand(node.Right,at):products[node.Id][stage-1].B.Value;
+                    ScheduledValue next;
+                    if(node.Latency==1) next=Apply(node.Op,a,c);
+                    else
+                    {
+                        int lo=32*stage/node.Latency, hi=32*(stage+1)/node.Latency;
+                        var digit=c.ShiftRight(lo).Resize(hi-lo).Resize(32);
+                        next=a.Multiply(digit).ShiftLeft(lo);
+                        if(stage!=0) next=next.Add(stages[node.Id][stage-1].Value);
+                        if(stage+1<node.Latency)
+                        {
+                            var pair=products[node.Id][stage];
+                            s.Assign(pair.A,a).Assign(pair.B,c);
+                        }
+                    }
+                    s.Assign(stages[node.Id][stage],next,Enabled(cycle));
+                    if(node.Id=="sum" && cycle==commit)
+                    {
+                        s.Assign(acc,next,Enabled(commit));
+                        if(store!=null) s.Assign(payload[commit],next);
+                    }
+                }
             }
             if(store!=null)
             {
-                for(int i=sumAt+1;i<last;i++) s.Assign(payload[i],payload[i-1].Value);
+                for(int i=commit+1;i<last;i++) s.Assign(payload[i],payload[i-1].Value);
                 if(slot==last%slots.Length)
                     s.Write(ram,address[^1].Value.Resize(banks[0].AddressWidth),
                         payload[^1].Value.Add(K(increment)),Enabled(last));

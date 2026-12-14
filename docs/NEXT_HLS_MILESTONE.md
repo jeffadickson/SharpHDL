@@ -17,7 +17,24 @@ are unchecked add, subtract, multiply, and bitwise AND, OR and XOR.
 Other shapes, including unoptimized debug control flow, can be rejected.
 Leave the objective unset for the existing sequential scheduler.
 
-The schedule uses one clock, one-cycle arithmetic and single-port synchronous
+In the expanded loop body, the compiler schedules a graph of up to 16 binary
+operations over the accumulator, induction variable, integer constants,
+loop-local temporaries and RAM words. The first array read precedes the second.
+Fan-out uses register taps at the consuming cycles. A temporary must be
+assigned in the current iteration. Multiple exits, nested loops and general
+branch predicates are outside this admission rule.
+
+Set `LoopMultiplyLatency` to 1..8 with the II target. Each multiply has
+its own fully pipelined unit. Stage k handles bits floor(32k/L) through
+floor(32(k+1)/L)-1 of the right operand for latency L. The aligned partial
+products accumulate modulo 2^32. Other operations take one enabled edge.
+For example, `LoopPipelineTests.Hash` has a loop-carried XOR followed by
+a multiply. With three multiplier stages the recurrence requires II 4.
+The two products in `Polynomial` are independent of the prior sum, allowing
+II 1 with that same profile. Registering products changes cycle latency and
+does not establish a particular physical clock frequency.
+
+The schedule uses one clock, dedicated arithmetic and single-port synchronous
 RAM. The smallest legal II for the selected stages is searched from the port
 bound. The goal is an upper target. Inspect LoopSchedule.Diagnostic when it
 is missed. Identical reads from one physical bank can share a word. A runtime
