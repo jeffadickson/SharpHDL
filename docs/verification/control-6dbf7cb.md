@@ -28,3 +28,29 @@ The grouped state machine preserves inner and outer headers. No unrolling or
 new memory parallelism is assumed. The same filter passed 34/34, zero skips
 (1210/25000 lines, 1265/16950 branches), including 16 nested trip-count pairs,
 break, continue, zero trips, shared latches, unreachable and irreducible cycles.
+
+## Shared iterative multiply
+
+The same filter passed 35/35 with no skips (1336/25037 lines, 1363/16970
+branches). Seed 121414 covers 25 pairs including the high bit, all ones,
+zero, two stack depths and exact additional latency of 62 enabled edges
+for two products. Timeout during a product faults. IterativeMultiplySites
+maps the shared state's return selector to the issuing IL offset.
+
+Run dotnet fsi with --reference for each SharpHDL*.dll and QuikGraph.dll
+in the Release test output and --exec tests/emit-nested.fsx with an existing
+output directory. In that directory with tests/nested.sv copied alongside
+Nested.v, replay with
+
+```sh
+iverilog -g2012 -s tb -o nested.vvp Nested.v nested.sv && vvp nested.vvp
+verilator --binary --timing -j 2 --top-module tb Nested.v nested.sv && ./obj_dir/Vtb
+yosys -p 'read_verilog Nested.v; prep -top h_Nested; select -assert-none t:$mul; synth -top h_Nested; check -assert; stat'
+```
+
+Icarus 12 caught a positional port error in the initial bench. Named ports
+passed Icarus and Verilator 5.020 with eight interrupted transactions and
+five complete runs. Yosys 0.33 passed, no multiply cells before synthesis,
+3514 generic cells after. Two multiply sites, 32 control states. RTL SHA256
+ad8b882a6dad1b4e19df9a61f618247cce00030db3709824dc2dbab038dd874d.
+No FPGA timing or area qualification.

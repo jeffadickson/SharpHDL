@@ -35,6 +35,8 @@ namespace SharpHDL
         public int LoopMultiplyLatency { get; init; } = 1;
         /// <summary>Maximum pure fall-through instructions per scheduled edge (1–16). One preserves instruction timing.</summary>
         public int ControlFlowBlockSize { get; init; } = 1;
+        /// <summary>Share a 32-enabled-edge shift/add datapath across all unchecked scheduled CIL multiplies.</summary>
+        public bool ShareIterativeMultiplier { get; init; }
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler
@@ -66,6 +68,8 @@ namespace SharpHDL
         public static Module BuildSequential(MethodInfo method,string name,SequentialOptions options=null)
         {
             var o=options??new SequentialOptions();var ps=method.GetParameters();var body=method.GetMethodBody();
+            if(o.ShareIterativeMultiplier)
+                throw Error(method,0,"ShareIterativeMultiplier requires BuildScheduledSequential.");
             if(o.ControlFlowBlockSize!=1)
                 throw Error(method,0,"ControlFlowBlockSize requires BuildScheduledSequential.");
             if(o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1)

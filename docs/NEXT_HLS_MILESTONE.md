@@ -3,6 +3,17 @@
 ## Goal
 Extend the existing CIL → Core IR → elastic RTL flow beyond stateless single-input expression graphs, without bypassing Core IR or regressing the legacy RTL backend.
 
+## Scheduled branches and nested loops (2026-12-14)
+
+Use `new SequentialOptions { ControlFlowBlockSize = 6, ShareIterativeMultiplier = true, Stallable = true }`
+with `BuildScheduledSequential` and the Release `ControlScheduleTests.Nested`
+kernel. Each enabled edge can combine up to six pure CIL operations. Branches
+select the next group at runtime. RAM and exception boundaries stay serial.
+One shift/add unit serves all unchecked products, charging 32 enabled
+edges per call. Size MaxCycles for the worst path. See
+[control verification](verification/control-6dbf7cb.md) for emitted RTL.
+Do not combine these options with a counted reduction objective.
+
 ## Opt-in counted reductions (2026-12-14)
 
 Pass `new SequentialOptions { LoopInitiationInterval = 1, Stallable = true }`

@@ -93,6 +93,29 @@ public sealed class ControlScheduleTests
         Assert.Equal(loop.Latches, loop.Body);
     }
 
+    public static uint Products(uint a, uint b) => a*b + (a+1)*(b-1);
+
+    [Fact]
+    public void Shared_multiplier_retires_to_each_stack_slot_and_charges_all_edges()
+    {
+        var opts = new SequentialOptions { Stallable = true, ControlFlowBlockSize = 6, ShareIterativeMultiplier = true };
+        var fast = Compile(nameof(Products), new() { Stallable = true, ControlFlowBlockSize = 6 });
+        var shared = Compile(nameof(Products), opts);
+        Assert.Equal(2, shared.IterativeMultiplySites.Count);
+        Assert.Contains("mul_step", shared.StateEncodings.Keys);
+        Assert.DoesNotContain(shared.Design.Graph.Nodes, n => n.Operation == Core.HardwareOperation.Multiply);
+        var rng = new Random(121414);
+        foreach (uint a in new uint[] { 0, 1, uint.MaxValue, 0x80000000, (uint)rng.NextInt64(1L<<32) })
+            foreach (uint b in new uint[] { 0, 1, 0x80000000, uint.MaxValue, (uint)rng.NextInt64(1L<<32) })
+                Assert.Equal((Products(a,b), Run(fast,a,b).Edges + 62), Run(shared,a,b));
+        var nested = Compile(nameof(Nested), opts);
+        Assert.Equal(Nested(4,7), Run(nested,4,7).Value);
+        var timeout = Compile(nameof(Products), new() { MaxCycles = 12, Stallable = true, ShareIterativeMultiplier = true });
+        Assert.Equal(13, Run(timeout,2,3,true).Edges);
+        Assert.Throws<NotSupportedException>(() => Compile(nameof(Products),
+            new() { LoopInitiationInterval = 1, ShareIterativeMultiplier = true }));
+    }
+
     [Theory]
     [InlineData(0, null)]
     [InlineData(17, null)]

@@ -24,6 +24,8 @@ namespace SharpHDL
         public ScheduledHardwareDesign Design { get; }
         /// <summary>Checked modulo schedule for an explicitly requested loop pipeline.</summary>
         public CilLoopSchedule? LoopSchedule { get; internal init; }
+        /// <summary>Original multiply sites sharing the iterative state, indexed by the saved return selector.</summary>
+        public IReadOnlyList<int> IterativeMultiplySites { get; internal init; } = Array.Empty<int>();
         /// <summary>Original CIL method; never executed by the compiler.</summary>
         public MethodInfo Method { get; }
         /// <summary>Validated original instruction graph, including canonical reachable cycles.</summary>
@@ -110,6 +112,8 @@ namespace SharpHDL
             var typedStacks=ValidateRefinedScheduledStack(method,list,flow,ramPlans);
             if(o.ControlFlowBlockSize is <1 or >16 || (o.ControlFlowBlockSize!=1 && o.LoopInitiationInterval.HasValue))
                 throw Error(method,0,"ControlFlowBlockSize must be 1–16 and cannot combine grouping with LoopInitiationInterval.");
+            if(o.ShareIterativeMultiplier && o.LoopInitiationInterval.HasValue)
+                throw Error(method,0,"ShareIterativeMultiplier cannot serve an overlapping LoopInitiationInterval.");
             if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"LoopMultiplyLatency requires LoopInitiationInterval.");
             if(o.LoopInitiationInterval is int goal)
@@ -153,7 +157,8 @@ namespace SharpHDL
             var zero32=K32(0);
             var rams=ramPlans.GroupBy(r=>r.Tag).Select(g=>g.First()).Select(r=>(Plan:r,Memory:b.Memory(r.Tag==1?"data":"data_arg"+r.Parameter,32,r.Depth,r.Initial))).ToArray();
             var readData=hasRam&&!o.DirectRamLoads?b.Register("ram_read_data",32):null;
-            var multiplier=b.ArithmeticResource("cil_multiplier",HardwareOperation.Multiply,32);
+            var multiplier=o.ShareIterativeMultiplier?null:b.ArithmeticResource("cil_multiplier",HardwareOperation.Multiply,32);
+            var sites=reachable.Where(i=>o.ShareIterativeMultiplier && i.Name=="mul").ToArray();
             var live=cycles.Value.LessThan(b.Constant(cw,o.MaxCycles));var expired=live.Not();
             void Stop(ScheduledState state,ScheduledValue condition,bool failed,bool timedOut=false)
             {
@@ -162,6 +167,42 @@ namespace SharpHDL
                     .Transition("idle",condition);
             }
             Stop(rejected,one,true);
+            var extraStates=new List<ScheduledState>();
+            if(sites.Length!=0)
+            {
+                var step=b.State("mul_step");
+                extraStates.Add(step);
+                int bits=1;
+                while((1<<bits)<sites.Length)bits++;
+                var site=b.Register("mul_return",bits);
+                var left=b.Register("mul_left",32);
+                var right=b.Register("mul_right",32);
+                var acc=b.Register("mul_acc",32);
+                var remaining=b.Register("mul_remaining",5);
+                ScheduledValue Digit(ScheduledValue a,ScheduledValue digit)=>
+                    ScheduledValue.Select(digit.And(K32(1)).Equal(K32(1)),a,zero32);
+                // One shared addition for bits 1..31. The issue edge consumes
+                // bit zero, so each site blocks for exactly 32 enabled edges.
+                var sum=acc.Value.Add(Digit(left.Value,right.Value));
+                var last=remaining.Value.Equal(b.Constant(5,1));
+                Stop(step,expired,true,true);
+                step.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live)
+                    .Assign(left,left.Value.ShiftLeft(1),live).Assign(right,right.Value.ShiftRight(1),live)
+                    .Assign(acc,sum,live).Assign(remaining,remaining.Value.Subtract(b.Constant(5,1)),live);
+                for(int index=0;index<sites.Length;index++)
+                {
+                    var ins=sites[index];
+                    int slot=heights[ins.Offset]-2;
+                    var a=stack[slot].Value;var digit=stack[slot+1].Value;
+                    var tag=b.Constant(bits,index);
+                    states[ins.Offset].Assign(site,tag,live).Assign(remaining,b.Constant(5,31),live)
+                        .Assign(left,a.ShiftLeft(1),live).Assign(right,digit.ShiftRight(1),live)
+                        .Assign(acc,Digit(a,digit),live).Transition(step.Name,live);
+                    var retire=live.And(last).And(site.Value.Equal(tag));
+                    step.Assign(stack[slot],sum,retire).Transition(Target(ins.Next),retire);
+                }
+                step.Transition(step.Name,live.And(last.Not()));
+            }
             var clear=new[]{done,fault,timeout,result,cycles}.Concat(locals).Concat(stack);
             foreach(var register in clear)idle.Assign(register,b.Constant(register.Width,0),start);
             if(hasChecked)idle.Assign(overflow,zero,start);
@@ -177,6 +218,7 @@ namespace SharpHDL
             {
                 var state=states[group[0].Offset];
                 Stop(state,expired,true,true);state.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live);
+                if(o.ShareIterativeMultiplier && group[0].Name=="mul")continue;
                 // Forward same-edge values symbolically. Registers observe only the
                 // final live definitions, never a priority mux over intermediate writes.
                 var pending=new SortedDictionary<int,ScheduledValue>();
@@ -282,11 +324,12 @@ namespace SharpHDL
             b.Output("accept",o.Stallable?accept.And(advance):accept);
             var offsets=states.ToDictionary(p=>p.Value.Name,p=>p.Key);
             foreach(var pair in waits)offsets.Add(pair.Value.Name,pair.Key);
-            var encodings=new[]{idle}.Concat(states.Values).Concat(waits.Values).Concat(new[]{rejected}).ToDictionary(s=>s.Name,s=>s.Encoding);
+            var encodings=new[]{idle}.Concat(states.Values).Concat(waits.Values).Concat(new[]{rejected}).Concat(extraStates).ToDictionary(s=>s.Name,s=>s.Encoding);
             var grouped=groups.Where(g=>g.Length>1).ToDictionary(g=>Target(g[0].Offset),
                 g=>(IReadOnlyList<int>)Array.AsReadOnly(g.Select(i=>i.Offset).ToArray()));
             return new ScheduledCilCompilation(o.Stallable?b.Lower(advance):b.Lower(),method,offsets,encodings,flow)
-                {GroupedOffsets=new ReadOnlyDictionary<string,IReadOnlyList<int>>(grouped)};
+                {GroupedOffsets=new ReadOnlyDictionary<string,IReadOnlyList<int>>(grouped),
+                 IterativeMultiplySites=Array.AsReadOnly(sites.Select(s=>s.Offset).ToArray())};
         }
 
         // Only chain pure stack operations across single-entry fall-through edges.
