@@ -346,8 +346,13 @@ public sealed partial class ScheduledMachineBuilder
     private int StateWidth(){int width=1;while((1<<width)<Math.Max(1,states.Count))width++;return width;}
 
     /// <summary>Validate resource use and lower the machine into canonical Core IR. Successful lowering freezes all mutation; validation failure leaves the builder editable.</summary>
-    public ScheduledHardwareDesign Lower()
+    public ScheduledHardwareDesign Lower() => Lower(One);
+
+    /// <summary>Lower with a synchronous global enable. A disabled edge holds
+    /// control, data and iterative state and suppresses every RAM write.</summary>
+    public ScheduledHardwareDesign Lower(ScheduledValue enableEdge)
     {
+        ValidateGuard(enableEdge);
         EnsureMutable();
         ValidateOperationRegions();
         if(states.Count==0)throw new InvalidOperationException("A scheduled machine requires at least one state.");
@@ -399,7 +404,8 @@ public sealed partial class ScheduledMachineBuilder
         foreach(var input in inputs)inputMap.Add(input.Name!,Compile(input));
         foreach(var register in allRegisters)
         {inputMap.Add(register.Name,Compile(register.Value));resetMap.Add(register.Name,register.ResetValue);}
-        ScheduledValue Active(ScheduledState state,ScheduledValue guard)=>InState(state).And(guard);
+        ScheduledValue Active(ScheduledState state,ScheduledValue guard) =>
+            enableEdge == One ? InState(state).And(guard) : InState(state).And(guard).And(enableEdge);
         foreach(var register in allRegisters)
         {
             ScheduledValue next=register.Value;
