@@ -37,4 +37,21 @@ touch "$scratch/crashes/id:000000"
 status=0
 bash "$scan" "$scratch/crashes" || status=$?
 test "$status" = 1
-printf 'PASS benchmark failure, clean scan, scan failure and retained crash\n'
+mkdir "$scratch/hangs"
+bash "$scan" "$scratch/hangs"
+touch "$scratch/hangs/id:000001"
+status=0
+bash "$scan" "$scratch/hangs" || status=$?
+test "$status" = 1
+printf 'PASS benchmark failure, clean scan, scan failure, retained crash and hang\n'
+for target in scheduled documentation z80; do
+  script="$repo/tools/run-$target-fuzz.sh"
+  bash -n "$script"
+  for invalid in 99 120001 05x; do
+    status=0
+    SHARPHDL_AFL_TIMEOUT_MS="$invalid" bash "$script" 1 > "$scratch/$target.log" 2>&1 || status=$?
+    test "$status" = 2
+    grep -Fq 'Timeout must be' "$scratch/$target.log"
+  done
+done
+printf 'PASS rejected malformed and out-of-range AFL timeouts\n'

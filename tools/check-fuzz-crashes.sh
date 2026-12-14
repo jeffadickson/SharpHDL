@@ -11,6 +11,6 @@ if ! crash=$(find "$1" -type f ! -name README.txt -print -quit); then
   exit 2
 fi
 if [[ -n "$crash" ]]; then
-  printf 'AFL retained a crash at %s.\n' "$crash" >&2
+  printf 'AFL retained a crash or hang at %s.\n' "$crash" >&2
   exit 1
 fi

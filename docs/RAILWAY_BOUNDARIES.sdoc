@@ -6,7 +6,8 @@ UID: RAIL-BUILD-001
 TITLE: Build and evidence failures propagate
 STATEMENT: >>>
 Retain benchmark logs while preserving a failing benchmark exit. Distinguish
-missing or failed fuzz evidence scans from clean scans and discovered crashes.
+missing or failed fuzz evidence scans from clean scans and discovered crashes
+or hangs. All AFL++ launchers shall check both findings directories.
 <<<
 
 [REQUIREMENT]
