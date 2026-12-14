@@ -30,6 +30,9 @@ namespace SharpHDL
         public InstructionControlFlow ControlFlow { get; }
         /// <summary>Control-state names to original IL offsets, including load wait states.</summary>
         public IReadOnlyDictionary<string,int> StateOffsets { get; }
+        /// <summary>All original offsets for states implementing several instructions, in execution order.</summary>
+        public IReadOnlyDictionary<string,IReadOnlyList<int>> GroupedOffsets { get; internal init; }
+            = new ReadOnlyDictionary<string,IReadOnlyList<int>>(new Dictionary<string,IReadOnlyList<int>>());
         /// <summary>All control-state names and actual scheduler register encodings, including idle.</summary>
         public IReadOnlyDictionary<string,int> StateEncodings { get; }
         /// <summary>Matched symbol availability and original sequence-point boundaries.</summary>
@@ -50,8 +53,8 @@ namespace SharpHDL
         /// Typed stack and local alias analysis reject unsafe operand roles and uncertain/null
         /// array dereferences before lowering. Local uint[] aliases track the immutable
         /// RAM bindings; reference tags support equality and truth tests, not pointer arithmetic.
-        /// One instruction executes
-        /// per enabled edge. RAM loads add a capture edge unless DirectRamLoads
+        /// One instruction executes per enabled edge by default. ControlFlowBlockSize
+        /// permits pure fall-through chains. RAM loads add a capture edge unless DirectRamLoads
         /// is selected. Invalid RAM accesses report fault_il before issuing.
         /// Unsupported constructs are
         /// rejected with method and IL-offset diagnostics; no legacy fallback occurs.
@@ -105,6 +108,8 @@ namespace SharpHDL
             try { flow=InstructionControlFlow.Analyze(successors); }
             catch(ArgumentException error) { throw Error(method,0,error.Message); }
             var typedStacks=ValidateRefinedScheduledStack(method,list,flow,ramPlans);
+            if(o.ControlFlowBlockSize is <1 or >16 || (o.ControlFlowBlockSize!=1 && o.LoopInitiationInterval.HasValue))
+                throw Error(method,0,"ControlFlowBlockSize must be 1–16 and cannot combine grouping with LoopInitiationInterval.");
             if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"LoopMultiplyLatency requires LoopInitiationInterval.");
             if(o.LoopInitiationInterval is int goal)
@@ -137,7 +142,8 @@ namespace SharpHDL
             var locals=localTypes.Select((type,i)=>b.Register("local"+i,type.StorageWidth)).ToArray();
             var stack=Enumerable.Range(0,maxStack).Select(i=>b.Register("stack"+i,32)).ToArray();
             var idle=b.State("idle");var reachable=list.Where(i=>heights.ContainsKey(i.Offset)).ToArray();
-            var states=reachable.ToDictionary(i=>i.Offset,i=>b.State("IL_"+i.Offset.ToString("x4")));
+            var groups=ScheduleBlocks(reachable,flow,o.ControlFlowBlockSize);
+            var states=groups.ToDictionary(g=>g[0].Offset,g=>b.State("IL_"+g[0].Offset.ToString("x4")));
             var waits=reachable.Where(i=>!o.DirectRamLoads&&(i.Name=="ldelem.u4"||i.Name=="ldelem.i4"))
                 .ToDictionary(i=>i.Offset,i=>b.State("wait_IL_"+i.Offset.ToString("x4")));
             var rejected=b.State("invalid_control");
@@ -167,96 +173,107 @@ namespace SharpHDL
             ScheduledValue Compare(string test,ScheduledValue left,ScheduledValue right,bool unsigned)
                 =>test=="eq"?left.Equal(right):test=="lt"?(unsigned?left.LessThan(right):left.SignedLessThan(right)):
                     (unsigned?right.LessThan(left):right.SignedLessThan(left));
-            foreach(var ins in reachable)
+            foreach(var group in groups)
             {
-                var state=states[ins.Offset];int h=heights[ins.Offset];string op=ins.Name;
-                ScheduledValue Top(int n)=>stack[h-1-n].Value;
-                void Push(int slot,ScheduledValue value)=>state.Assign(stack[slot],value,live);
+                var state=states[group[0].Offset];
                 Stop(state,expired,true,true);state.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live);
-                string next=op=="ret"||op=="br"||op=="br.s"?"idle":Target(ins.Next);
-                if(op=="ret"){state.Assign(result,Top(0).Resize(returnType.PortWidth),live);Stop(state,live,false);continue;}
-                if(IsScheduledChecked(op))
+                // Forward same-edge values symbolically. Registers observe only the
+                // final live definitions, never a priority mux over intermediate writes.
+                var pending=new SortedDictionary<int,ScheduledValue>();
+                foreach(var instruction in group) Emit(instruction);
+                void Emit(Instruction ins)
                 {
-                    var conversion=ScheduledClrChecked(b,Top(0),op);
-                    var failed=live.And(conversion.Fits.Not());var valid=live.And(conversion.Fits);
-                    Stop(state,failed,true);
-                    state.Assign(overflow,one,failed).Assign(faultIl,K32(ins.Offset),failed)
-                        .Assign(stack[h-1],conversion.Value,valid).Transition(next,valid);
-                    continue;
-                }
-                if(op=="br"||op=="br.s"){state.Transition(Target((int)ins.Operand),live);continue;}
-                if(Conditional(op))
-                {
-                    ScheduledValue condition;
-                    if(op.StartsWith("brtrue")||op.StartsWith("brfalse"))
-                    {condition=Top(0).Equal(zero32);if(op.StartsWith("brtrue"))condition=condition.Not();}
-                    else
+                    int h=heights[ins.Offset];string op=ins.Name;
+                    ScheduledValue Top(int n)=>pending.TryGetValue(h-1-n,out var value)?value:stack[h-1-n].Value;
+                    void Push(int slot,ScheduledValue value)=>pending[slot]=value;
+                    string next=op=="ret"||op=="br"||op=="br.s"?"idle":Target(group[^1].Next);
+                    if(op=="ret"){state.Assign(result,Top(0).Resize(returnType.PortWidth),live);Stop(state,live,false);return;}
+                    if(IsScheduledChecked(op))
                     {
-                        string test=op.Substring(0,3);
-                        condition=Compare(test=="beq"||test=="bne"?"eq":test=="blt"||test=="bge"?"lt":"gt",Top(1),Top(0),op.Contains(".un"));
-                        if(test=="bne"||test=="ble"||test=="bge")condition=condition.Not();
+                        var conversion=ScheduledClrChecked(b,Top(0),op);
+                        var failed=live.And(conversion.Fits.Not());var valid=live.And(conversion.Fits);
+                        Stop(state,failed,true);
+                        state.Assign(overflow,one,failed).Assign(faultIl,K32(ins.Offset),failed)
+                            .Assign(stack[h-1],conversion.Value,valid).Transition(next,valid);
+                        return;
                     }
-                    state.Transition(Target((int)ins.Operand),live.And(condition)).Transition(next,live);continue;
-                }
-                if(op=="switch")
-                {int[] targets=(int[])ins.Operand;for(int i=0;i<targets.Length;i++)state.Transition(Target(targets[i]),live.And(Top(0).Equal(K32(i))));state.Transition(next,live);continue;}
-                if(op=="ldelem.u4"||op=="ldelem.i4"||op=="stelem.i4")
-                {
-                    if(!hasRam)throw Error(method,ins.Offset,"RAM access requires uint[] argument.");
-                    bool write=op=="stelem.i4";var address=Top(write?1:0);var reference=Top(write?2:1);var valid=zero;
-                    foreach(var r in rams)
+                    if(op=="br"||op=="br.s"){state.Transition(Target((int)ins.Operand),live);return;}
+                    if(Conditional(op))
                     {
-                        var access=reference.Equal(K32(r.Plan.Tag)).And(address.LessThan(K32(r.Plan.Depth)));
-                        valid=valid.Or(access);var enabled=live.And(access);
-                        if(write)state.Write(r.Memory,address.Resize(r.Plan.AddressWidth),Top(0),enabled);
-                        // Both operands are consumed on this edge. Reusing the
-                        // reference slot preserves the synchronous read boundary.
-                        else state.Read(r.Memory,address.Resize(r.Plan.AddressWidth),o.DirectRamLoads?stack[h-2]:readData,enabled);
+                        ScheduledValue condition;
+                        if(op.StartsWith("brtrue")||op.StartsWith("brfalse"))
+                        {condition=Top(0).Equal(zero32);if(op.StartsWith("brtrue"))condition=condition.Not();}
+                        else
+                        {
+                            string test=op.Substring(0,3);
+                            condition=Compare(test=="beq"||test=="bne"?"eq":test=="blt"||test=="bge"?"lt":"gt",Top(1),Top(0),op.Contains(".un"));
+                            if(test=="bne"||test=="ble"||test=="bge")condition=condition.Not();
+                        }
+                        state.Transition(Target((int)ins.Operand),live.And(condition)).Transition(next,live);return;
                     }
-                    // Independent lowerer guard: invalid tags and per-origin bounds
-                    // never issue a memory operation or silently produce a value.
-                    var invalid=live.And(valid.Not());
-                    Stop(state,invalid,true);
-                    state.Assign(faultIl,K32(ins.Offset),invalid);
-                    if(write||o.DirectRamLoads)state.Transition(next,live.And(valid));
-                    else
+                    if(op=="switch")
+                    {int[] targets=(int[])ins.Operand;for(int i=0;i<targets.Length;i++)state.Transition(Target(targets[i]),live.And(Top(0).Equal(K32(i))));state.Transition(next,live);return;}
+                    if(op=="ldelem.u4"||op=="ldelem.i4"||op=="stelem.i4")
                     {
-                        state.Transition(waits[ins.Offset].Name,live.And(valid));
-                        var wait=waits[ins.Offset];Stop(wait,expired,true,true);
-                        wait.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live).Assign(stack[h-2],readData.Value,live).Transition(next,live);
+                        if(!hasRam)throw Error(method,ins.Offset,"RAM access requires uint[] argument.");
+                        bool write=op=="stelem.i4";var address=Top(write?1:0);var reference=Top(write?2:1);var valid=zero;
+                        foreach(var r in rams)
+                        {
+                            var access=reference.Equal(K32(r.Plan.Tag)).And(address.LessThan(K32(r.Plan.Depth)));
+                            valid=valid.Or(access);var enabled=live.And(access);
+                            if(write)state.Write(r.Memory,address.Resize(r.Plan.AddressWidth),Top(0),enabled);
+                            // Both operands are consumed on this edge. Reusing the
+                            // reference slot preserves the synchronous read boundary.
+                            else state.Read(r.Memory,address.Resize(r.Plan.AddressWidth),o.DirectRamLoads?stack[h-2]:readData,enabled);
+                        }
+                        // Independent lowerer guard: invalid tags and per-origin bounds
+                        // never issue a memory operation or silently produce a value.
+                        var invalid=live.And(valid.Not());
+                        Stop(state,invalid,true);
+                        state.Assign(faultIl,K32(ins.Offset),invalid);
+                        if(write||o.DirectRamLoads)state.Transition(next,live.And(valid));
+                        else
+                        {
+                            state.Transition(waits[ins.Offset].Name,live.And(valid));
+                            var wait=waits[ins.Offset];Stop(wait,expired,true,true);
+                            wait.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live).Assign(stack[h-2],readData.Value,live).Transition(next,live);
+                        }
+                        return;
                     }
-                    continue;
+                    if(op.StartsWith("ldc.i4"))Push(h,K32(op=="ldc.i4.m1"?-1:op=="ldc.i4"||op=="ldc.i4.s"?(int)ins.Operand:int.Parse(op.Substring(7))));
+                    else if(op=="ldarg"||op=="ldarg.s"||op.StartsWith("ldarg."))
+                    {int index=VarIndex(ins,"ldarg");Push(h,args[index] is null?K32(ramPlans.Single(r=>r.Parameter==index).Tag):argumentTypes[index].Load(args[index].Value));}
+                    else if(op=="ldnull")Push(h,zero32);
+                    else if(op=="starg"||op=="starg.s")
+                    {int index=(int)ins.Operand;if(args[index]==null)throw Error(method,ins.Offset,"Cannot reassign RAM reference.");state.Assign(args[index],argumentTypes[index].Store(Top(0)),live);}
+                    else if(op=="ldloc"||op=="ldloc.s"||op.StartsWith("ldloc."))
+                    {int index=VarIndex(ins,"ldloc");Push(h,localTypes[index].Load(locals[index].Value));}
+                    else if(op=="stloc"||op=="stloc.s"||op.StartsWith("stloc."))
+                    {int index=VarIndex(ins,"stloc");state.Assign(locals[index],localTypes[index].Store(Top(0)),live);}
+                    else if(op=="dup")Push(h,Top(0));
+                    else if(op=="not")Push(h-1,Top(0).Not());
+                    else if(op=="neg")Push(h-1,zero32.Subtract(Top(0)));
+                    else if(op=="conv.i1"||op=="conv.u1"||op=="conv.i2"||op=="conv.u2")Push(h-1,ScheduledClrNarrow(Top(0),op));
+                    else if(op=="shl"||op=="shr"||op=="shr.un")Push(h-2,ScheduledClrShift(b,Top(1),Top(0),op));
+                    else if(op=="ldlen")
+                    {
+                        if(!hasRam)throw Error(method,ins.Offset,"ldlen requires RAM.");var length=zero32;var valid=zero;
+                        foreach(var r in rams){var match=Top(0).Equal(K32(r.Plan.Tag));valid=valid.Or(match);length=ScheduledValue.Select(match,K32(r.Plan.Depth),length);}
+                        Stop(state,live.And(valid.Not()),true);Push(h-1,length);
+                    }
+                    else if(op=="ceq"||op.StartsWith("clt")||op.StartsWith("cgt"))Push(h-2,Compare(op.Substring(1,2),Top(1),Top(0),op.EndsWith(".un")).Resize(32));
+                    else if(op=="mul")Push(h-2,state.Compute(multiplier,Top(1),Top(0),live));
+                    else if(op=="add")Push(h-2,Top(1).Add(Top(0)));
+                    else if(op=="sub")Push(h-2,Top(1).Subtract(Top(0)));
+                    else if(op=="and")Push(h-2,Top(1).And(Top(0)));
+                    else if(op=="or")Push(h-2,Top(1).Or(Top(0)));
+                    else if(op=="xor")Push(h-2,Top(1).Xor(Top(0)));
+                    // nop/pop/32-bit conversions need no data movement.
+                    if(ins!=group[^1])return;
+                    foreach(var pair in pending)
+                        if(group.Length==1 || pair.Key<heights[ins.Next])state.Assign(stack[pair.Key],pair.Value,live);
+                    state.Transition(next,live);
                 }
-                if(op.StartsWith("ldc.i4"))Push(h,K32(op=="ldc.i4.m1"?-1:op=="ldc.i4"||op=="ldc.i4.s"?(int)ins.Operand:int.Parse(op.Substring(7))));
-                else if(op=="ldarg"||op=="ldarg.s"||op.StartsWith("ldarg."))
-                {int index=VarIndex(ins,"ldarg");Push(h,args[index] is null?K32(ramPlans.Single(r=>r.Parameter==index).Tag):argumentTypes[index].Load(args[index].Value));}
-                else if(op=="ldnull")Push(h,zero32);
-                else if(op=="starg"||op=="starg.s")
-                {int index=(int)ins.Operand;if(args[index]==null)throw Error(method,ins.Offset,"Cannot reassign RAM reference.");state.Assign(args[index],argumentTypes[index].Store(Top(0)),live);}
-                else if(op=="ldloc"||op=="ldloc.s"||op.StartsWith("ldloc."))
-                {int index=VarIndex(ins,"ldloc");Push(h,localTypes[index].Load(locals[index].Value));}
-                else if(op=="stloc"||op=="stloc.s"||op.StartsWith("stloc."))
-                {int index=VarIndex(ins,"stloc");state.Assign(locals[index],localTypes[index].Store(Top(0)),live);}
-                else if(op=="dup")Push(h,Top(0));
-                else if(op=="not")Push(h-1,Top(0).Not());
-                else if(op=="neg")Push(h-1,zero32.Subtract(Top(0)));
-                else if(op=="conv.i1"||op=="conv.u1"||op=="conv.i2"||op=="conv.u2")Push(h-1,ScheduledClrNarrow(Top(0),op));
-                else if(op=="shl"||op=="shr"||op=="shr.un")Push(h-2,ScheduledClrShift(b,Top(1),Top(0),op));
-                else if(op=="ldlen")
-                {
-                    if(!hasRam)throw Error(method,ins.Offset,"ldlen requires RAM.");var length=zero32;var valid=zero;
-                    foreach(var r in rams){var match=Top(0).Equal(K32(r.Plan.Tag));valid=valid.Or(match);length=ScheduledValue.Select(match,K32(r.Plan.Depth),length);}
-                    Stop(state,live.And(valid.Not()),true);Push(h-1,length);
-                }
-                else if(op=="ceq"||op.StartsWith("clt")||op.StartsWith("cgt"))Push(h-2,Compare(op.Substring(1,2),Top(1),Top(0),op.EndsWith(".un")).Resize(32));
-                else if(op=="mul")Push(h-2,state.Compute(multiplier,Top(1),Top(0),live));
-                else if(op=="add")Push(h-2,Top(1).Add(Top(0)));
-                else if(op=="sub")Push(h-2,Top(1).Subtract(Top(0)));
-                else if(op=="and")Push(h-2,Top(1).And(Top(0)));
-                else if(op=="or")Push(h-2,Top(1).Or(Top(0)));
-                else if(op=="xor")Push(h-2,Top(1).Xor(Top(0)));
-                // nop/pop/32-bit conversions need no data movement.
-                state.Transition(next,live);
             }
             b.Output("busy",busy.Value);b.Output("done",done.Value);b.Output("fault",fault.Value);
             b.Output("timeout",timeout.Value);b.Output("assertion_failed",zero);b.Output("result",result.Value);
@@ -266,7 +283,31 @@ namespace SharpHDL
             var offsets=states.ToDictionary(p=>p.Value.Name,p=>p.Key);
             foreach(var pair in waits)offsets.Add(pair.Value.Name,pair.Key);
             var encodings=new[]{idle}.Concat(states.Values).Concat(waits.Values).Concat(new[]{rejected}).ToDictionary(s=>s.Name,s=>s.Encoding);
-            return new ScheduledCilCompilation(o.Stallable?b.Lower(advance):b.Lower(),method,offsets,encodings,flow);
+            var grouped=groups.Where(g=>g.Length>1).ToDictionary(g=>Target(g[0].Offset),
+                g=>(IReadOnlyList<int>)Array.AsReadOnly(g.Select(i=>i.Offset).ToArray()));
+            return new ScheduledCilCompilation(o.Stallable?b.Lower(advance):b.Lower(),method,offsets,encodings,flow)
+                {GroupedOffsets=new ReadOnlyDictionary<string,IReadOnlyList<int>>(grouped)};
+        }
+
+        // Only chain pure stack operations across single-entry fall-through edges.
+        // In particular, never speculate through an access, checked conversion or branch.
+        static List<Instruction[]> ScheduleBlocks(Instruction[] code,InstructionControlFlow flow,int limit)
+        {
+            static bool Pure(string op)=>op is "add" or "sub" or "neg" or "not" or "and" or "or" or "xor"
+                or "ceq" or "clt" or "clt.un" or "cgt" or "cgt.un" or "dup" or "pop" or "nop" or "ldnull"
+                || op.StartsWith("ldc.i4",StringComparison.Ordinal) || op.StartsWith("ldarg",StringComparison.Ordinal)
+                || op.StartsWith("ldloc",StringComparison.Ordinal);
+            var incoming=flow.ReachableOffsets.SelectMany(i=>flow.Successors[i]).CountBy(i=>i).ToDictionary();
+            var blocks=new List<Instruction[]>();
+            for(int start=0,end;start<code.Length;start=end)
+            {
+                end=start+1;
+                while(end<code.Length && end-start<limit && code[end-1].Next==code[end].Offset
+                    && Pure(code[end-1].Name) && Pure(code[end].Name) && incoming[code[end].Offset]==1)
+                    end++;
+                blocks.Add(code[start..end]);
+            }
+            return blocks;
         }
     }
 }

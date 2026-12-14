@@ -33,6 +33,8 @@ namespace SharpHDL
         /// <summary>One to eight registered partial-product stages per unsigned
         /// multiply in an overlapping loop. Each stage accepts a word per edge.</summary>
         public int LoopMultiplyLatency { get; init; } = 1;
+        /// <summary>Maximum pure fall-through instructions per scheduled edge (1–16). One preserves instruction timing.</summary>
+        public int ControlFlowBlockSize { get; init; } = 1;
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler
@@ -64,6 +66,8 @@ namespace SharpHDL
         public static Module BuildSequential(MethodInfo method,string name,SequentialOptions options=null)
         {
             var o=options??new SequentialOptions();var ps=method.GetParameters();var body=method.GetMethodBody();
+            if(o.ControlFlowBlockSize!=1)
+                throw Error(method,0,"ControlFlowBlockSize requires BuildScheduledSequential.");
             if(o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1)
                 throw Error(method,0,"Loop scheduling requires BuildScheduledSequential.");
             if(o.MemoryDepths?.Count>0||o.InitialMemories?.Count>0||o.RamAliases?.Count>0)throw Error(method,0,"Per-RAM binding options require the scheduled backend.");
