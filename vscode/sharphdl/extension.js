@@ -229,14 +229,12 @@ class SharpHDLAdapter {
 /** Run Verilator without a shell and surface errors in VS Code Problems.
  * This complements HDL language extensions; it is not a second HDL language server.
  */
-function runVerilatorLint(document, diagnostics, output) {
+async function runVerilatorLint(document, diagnostics, output, token) {
   if (!document || !['verilog', 'systemverilog'].includes(document.languageId)) {
-    vscode.window.showWarningMessage('Open a Verilog or SystemVerilog file first.');
-    return;
+    return {status:'NeedsInput',diagnostic:'Open a Verilog or SystemVerilog file first.'};
   }
   if (document.isDirty) {
-    vscode.window.showWarningMessage('Save the HDL file before running Verilator lint.');
-    return;
+    return {status:'NeedsInput',diagnostic:'Save the HDL file before running Verilator lint.'};
   }
   const config = vscode.workspace.getConfiguration('sharphdl.verilator',document.uri);
   const executable = config.get('path','verilator');
@@ -245,15 +243,21 @@ function runVerilatorLint(document, diagnostics, output) {
   const args = ['--lint-only','--sv','--Wall','-Wno-fatal',...extra,document.uri.fsPath];
   output.appendLine('Running Verilator: '+executable+' '+args.join(' '));
   diagnostics.clear();
+  if(token?.isCancellationRequested)return {status:'Cancelled'};
+  return new Promise((resolve,reject)=>{
   const proc = spawn(executable,args,{cwd:root,shell:false,windowsHide:true});
+  const cancellation=token?.onCancellationRequested(()=>proc.kill());
   let text='';
   proc.stdout.on('data',d=>{text+=d.toString();});
   proc.stderr.on('data',d=>{text+=d.toString();});
   proc.on('error',error=>{
     output.appendLine(String(error));
-    vscode.window.showErrorMessage('Verilator failed to start: '+error.message);
+    reject(error);
   });
   proc.on('close',code=>{
+    cancellation?.dispose();
+    if(token?.isCancellationRequested){resolve({status:'Cancelled'});return;}
+    try {
     output.appendLine(text);
     const byUri=new Map();
     for(const item of parseDiagnostics(text)) {
@@ -271,10 +275,13 @@ function runVerilatorLint(document, diagnostics, output) {
     }
     for(const {uri,items} of byUri.values())diagnostics.set(uri,items);
     output.appendLine('Verilator exit '+code+'; '+[...byUri.values()].reduce((n,v)=>n+v.items.length,0)+' diagnostics');
-    if(code!==0 && !byUri.size) vscode.window.showErrorMessage('Verilator failed without parsed diagnostics; see SharpHDL Verilator output.');
+    resolve({status:code===0?'Success':'Failed',exitCode:code,diagnostic:code===0?undefined:text.slice(-4096)});
+    }catch(error){reject(error);}
   });
+  }).catch(error=>({status:'Failed',diagnostic:error.message}));
 }
 function activate(context) {
+  require('./editorBridge').registerBridge(vscode,context,()=>new SharpHDLAdapter());
   context.subscriptions.push(vscode.commands.registerCommand('sharphdl.addHardwareBreakpoint',async input=>{
     if(input!==undefined)return dispatchBreakpoint(hardwareConditions,'sharphdl.addHardwareBreakpoint',input);
     const choice=await vscode.window.showQuickPick(['Cycle threshold',...FIELDS,'Occupied pipeline stage'],{placeHolder:'Hardware breakpoint condition (post-edge)'});
@@ -302,8 +309,11 @@ function activate(context) {
   const diagnostics=vscode.languages.createDiagnosticCollection('SharpHDL Verilator');
   const output=vscode.window.createOutputChannel('SharpHDL Verilator');
   context.subscriptions.push(diagnostics,output,
-    vscode.commands.registerCommand('sharphdl.verilatorLint',()=>
-      runVerilatorLint(vscode.window.activeTextEditor?.document,diagnostics,output)));
+    vscode.commands.registerCommand('sharphdl.verilatorLint',async(_,token)=>{
+      const result=await runVerilatorLint(vscode.window.activeTextEditor?.document,diagnostics,output,token);
+      if(!token && result.diagnostic)void vscode.window.showWarningMessage(result.diagnostic);
+      return result;
+    }));
   context.subscriptions.push(vscode.debug.registerDebugAdapterDescriptorFactory('sharphdl',{
     createDebugAdapterDescriptor() {
       return new vscode.DebugAdapterInlineImplementation(new SharpHDLAdapter());

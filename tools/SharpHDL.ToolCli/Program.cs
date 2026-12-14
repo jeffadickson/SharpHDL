@@ -2,6 +2,27 @@ using SharpHDL.Tooling;
 using System.Globalization;
 using System.Text.Json;
 
+if (args is ["workloads"])
+{
+    Console.WriteLine(JsonSerializer.Serialize(WorkloadCommands.All.Select(x=>x.Descriptor)));
+    return 0;
+}
+if (args is ["workload",var id,var json])
+{
+    var operation=WorkloadCommands.All.SingleOrDefault(x=>x.Descriptor.Id==id);
+    if(operation==null){Console.Error.WriteLine("Unknown workload.");return 2;}
+    using var source=new CancellationTokenSource();
+    Console.CancelKeyPress+=(_,e)=>{e.Cancel=true;source.Cancel();};
+    try
+    {
+        var input=JsonSerializer.Deserialize<WorkloadRequest>(json,JsonSerializerOptions.Web);
+        var outcome=await operation.InvokeAsync(input!,source.Token);
+        Console.WriteLine(JsonSerializer.Serialize(outcome,JsonSerializerOptions.Web));
+        return outcome.ExitCode;
+    }
+    catch(JsonException ex){Console.Error.WriteLine(ex.Message);return 2;}
+}
+
 // CLI syntax remains an adapter. Registry validation is shared with automation.
 if (args is ["list"])
 {

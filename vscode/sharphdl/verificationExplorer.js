@@ -59,30 +59,28 @@ class VerificationExplorer {
     return item;
   }
 }
-async function executeMakeTarget(target,provider) {
+async function executeMakeTarget(target,provider,token) {
   const root=await findSharpHDLRoot();
-  if(!root) { vscode.window.showErrorMessage('Open the SharpHDL repository folder before running verification.');return; }
-  const execution=new vscode.ProcessExecution('make',[target],{cwd:root.fsPath});
-  const task=new vscode.Task({type:'sharphdl',task:target},vscode.TaskScope.Workspace,
-    'SharpHDL '+target,'SharpHDL',execution);
-  task.presentationOptions={reveal:vscode.TaskRevealKind.Always,panel:vscode.TaskPanelKind.Dedicated};
-  const started=await vscode.tasks.executeTask(task);
-  const subscription=vscode.tasks.onDidEndTaskProcess(event=>{
-    if(event.execution!==started)return;
-    subscription.dispose();
+  if(!root)return {status:'NeedsInput',diagnostic:'Open a SharpHDL workspace.'};
+  try {
+    const code=await require('./projectIntegration').taskProcess(vscode.workspace.getWorkspaceFolder(root),
+      'SharpHDL '+target,'make',[target],token,vscode.TaskRevealKind.Always);
     provider.refresh();
-    if(event.exitCode===0) vscode.window.showInformationMessage('SharpHDL '+target+' completed. Open Verification Explorer for artifacts.');
-    else vscode.window.showErrorMessage('SharpHDL '+target+' failed (exit '+event.exitCode+'). Inspect the task terminal.');
-  });
+    return {status:token?.isCancellationRequested?'Cancelled':code===0?'Success':'Failed',exitCode:code};
+  }catch(error){return {status:'Failed',diagnostic:error.message};}
 }
 function registerVerificationExplorer(context) {
   const provider=new VerificationExplorer();
   const tree=vscode.window.createTreeView('sharphdl.verification',{treeDataProvider:provider,showCollapseAll:true});
   context.subscriptions.push(provider,tree,
-    vscode.commands.registerCommand('sharphdl.verifyTinyRisc',()=>executeMakeTarget('benchmark-tinyrisc',provider)),
-    vscode.commands.registerCommand('sharphdl.setupTools',()=>executeMakeTarget('setup',provider)),
-    vscode.commands.registerCommand('sharphdl.refreshVerification',()=>provider.refresh()),
-    vscode.commands.registerCommand('sharphdl.openVerificationFile',uri=>vscode.commands.executeCommand('vscode.open',uri)));
+    vscode.commands.registerCommand('sharphdl.verifyTinyRisc',(_,token)=>executeMakeTarget('benchmark-tinyrisc',provider,token)),
+    vscode.commands.registerCommand('sharphdl.setupTools',(_,token)=>executeMakeTarget('setup',provider,token)),
+    vscode.commands.registerCommand('sharphdl.refreshVerification',()=>{provider.refresh();return {status:'Success'};}),
+    vscode.commands.registerCommand('sharphdl.openVerificationFile',async uri=>{
+      if(!uri)return {status:'NeedsInput',diagnostic:'Select a verification file.'};
+      try{await vscode.commands.executeCommand('vscode.open',uri);return {status:'Success'};}
+      catch(error){return {status:'Failed',diagnostic:error.message};}
+    }));
   for(const pattern of ['generated/tinyrisc/**','generated/tinyrisc/backend-benchmark/**']) {
     const watcher=vscode.workspace.createFileSystemWatcher(pattern);
     watcher.onDidCreate(()=>provider.refresh());

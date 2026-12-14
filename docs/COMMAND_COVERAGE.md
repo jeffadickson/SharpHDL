@@ -1,6 +1,6 @@
 # Application command coverage
 
-Inventory updated on 2026-12-14 from baseline 9a32187. A typed boundary
+Inventory updated on 2026-12-14 from baseline c750a47. A typed boundary
 is implemented separately from a shared registration or MCP adapter. Rows
 marked open require implementation. This inventory describes source coverage;
 executed qualification has its own scope in the verification records.
@@ -17,19 +17,19 @@ executed qualification has its own scope in the verification records.
 | Unified CLI flash | DesignCommands hardware adapter | Registered, hardware execution unverified |
 | Provenance generation | ProvenanceCommand, console and stdio | sharphdl_provenance_generate |
 | Live targets/target, state, reset, step/stepBack/run, watches, breakpoints, memory, VCD, snapshot, schematic, hierarchy, pipeline-trace | DebugCommands and UnifiedDebugService | Registered, one session per server |
-| VS Code buildDesign, runDesign | Shared editor dispatcher, typed outcomes | Cross-process registry / MCP open |
+| VS Code buildDesign, runDesign | Shared editor dispatcher, typed outcomes | Editor bridge |
 | VS Code selectAndBuildDesign, selectAndRunDesign | Interactive adapters to editor dispatcher | UI adapters |
-| VS Code verilatorLint | Task adapter | Typed command / MCP open |
-| VS Code verifyTinyRisc, setupTools | Make task adapters | Typed command / MCP open |
-| VS Code refreshVerification, refreshProjects | Explorer refresh callbacks | Typed command / MCP open |
-| VS Code openVerificationFile | Delegates to vscode.open | Typed command / MCP open |
-| VS Code jumpToMapped, showMappedSignals, openWaveforms | Interactive project adapters | Typed command / MCP open |
-| VS Code generateProvenance | Make task adapter | Typed command / MCP open |
-| VS Code addHardwareBreakpoint, clearHardwareBreakpoints | Shared dispatchBreakpoint handler with DAP custom requests | Editor session only. MCP debug break and clear target the server session |
-| DAP initialize, launch, configurationDone, threads, stackTrace, scopes, variables, next, stepIn, stepOut, stepBack, continue, pause, setBreakpoints, disconnect | Protocol adapter to the unified debug service | Shared registration / MCP coverage open |
-| Z80Demo, CoreHlsDemo, CilCoreDemo, AxiFirRtlDemo | Specialized console entry points | Typed command / MCP open |
-| MultiplierBench, SimulatorBench, SimulatorBenchmarks, ScheduledBench, NativeTinyRisc | Benchmark entry points | Typed command / MCP open |
-| DocumentationFuzz, ScheduledFuzz, Z80Fuzz | Campaign entry points | Typed command / MCP open |
+| VS Code verilatorLint | Task adapter | Editor bridge |
+| VS Code verifyTinyRisc, setupTools | Make task adapters | Editor bridge |
+| VS Code refreshVerification, refreshProjects | Explorer refresh callbacks | Editor bridge |
+| VS Code openVerificationFile | Delegates to vscode.open | Editor bridge |
+| VS Code jumpToMapped, showMappedSignals, openWaveforms | Interactive project adapters | Editor bridge |
+| VS Code generateProvenance | Make task adapter | Editor bridge |
+| VS Code addHardwareBreakpoint, clearHardwareBreakpoints | Shared dispatchBreakpoint handler with DAP custom requests | Editor bridge, separate from server debug session |
+| DAP initialize, launch, configurationDone, threads, stackTrace, scopes, variables, evaluate, next, stepIn, stepOut, stepBack, continue, pause, setBreakpoints, disconnect | Protocol adapter to the unified debug service | DAP bridge |
+| Z80Demo, CoreHlsDemo, CilCoreDemo, AxiFirRtlDemo | Specialized console entry points | WorkloadCommands |
+| MultiplierBench, SimulatorBench, SimulatorBenchmarks, ScheduledBench, NativeTinyRisc | Benchmark entry points | WorkloadCommands |
+| DocumentationFuzz, ScheduledFuzz, Z80Fuzz | Campaign entry points | WorkloadCommands |
 
 The first shared command is `sharphdl.tool.run`. It accepts a typed request
 containing executable, distinct arguments, working directory, new evidence
@@ -39,9 +39,28 @@ Cancellation propagates to the existing process runner. Execution can change
 files through the selected executable and has no general undo operation.
 Callers select trusted local executables, as with the existing CLI.
 
-The MCP server registers 38 commands including eight design and nineteen debug operations. Their authoritative names and
-handlers are composed in tools/SharpHDL.Mcp/Program.cs from DesignCommands.All and DebugCommands.Registrations plus provenance and ten existing tools. The typed live
-service and unified CLI advances do not by themselves close RAIL-MCP-001.
+The server exposes 87 registrations. The existing 38 are joined by 14 editor
+commands, 16 DAP requests and 19 fixed workloads. Selection dialogs remain UI
+adapters over explicit operations. The extension uses the
+[VS Code MCP provider](https://code.visualstudio.com/api/extension-guides/ai/mcp)
+and Node net paired with .NET named pipes. This reuses the installed runtime
+and avoids another server dependency. It needs a local trusted host and a
+configured sharphdl.mcpAssembly. Reload after changing it. Pipe access is
+local and does not provide application-level authentication. DAP requests
+share one extension-owned adapter distinct from manual debug sessions.
+Continue acknowledges dispatch, not eventual completion. Cancelling a pipe
+cannot undo edits, processes or debug steps already completed.
+
+ToolCli workloads lists stable IDs. ToolCli workload sharphdl.demo.core
+takes a single JSON argument containing workspace, evidenceDirectory (fresh)
+and outputDirectory (existing). Use absolute paths and a trusted checkout.
+MCP uses sharphdl_demo_core and wraps the same object in request.
+Use the same convention for bench and fuzz names. Managed workloads run the
+existing Release projects. AFL++ launchers require Linux and seconds in
+1..3600. Existing scripts retain their own corpus and output policies.
+Use isolated workspaces for concurrent runs. Success describes the child
+process exit. Check retained reports for measurements and campaign findings.
+There is no general undo. See [execution evidence](verification/overlap-c750a47.md).
 
 ## Reuse decision
 

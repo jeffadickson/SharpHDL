@@ -136,7 +136,7 @@ async function jumpToMapped(entry) {
  * Signal names can be copied into a waveform viewer's signal search; VS Code
  * does not expose a standard cross-extension waveform-selection API.
  */
-async function showMappedSignals(entry) {
+async function showMappedSignals(entry,automated=false) {
   const editor=vscode.window.activeTextEditor;
   if(!editor)throw new Error('Open mapped C# or Verilog source first');
   const {folder,project}=entry;
@@ -150,6 +150,7 @@ async function showMappedSignals(entry) {
     (m.rtl.file===current&&m.rtl.line===line));
   const signals=[...new Set(matches.flatMap(m=>m.signals))];
   if(!signals.length)throw new Error('No exact mapped signals at '+current+':'+line);
+  if(automated)return {signals};
   const selection=await vscode.window.showQuickPick(signals.map(label=>({label})),{
     placeHolder:'Select mapped signal to copy for VCD/FST waveform search'
   });
@@ -257,11 +258,31 @@ function registerProjectIntegration(context) {
     }
   }
   async function invoke(fn,entry) {
+    const automated=entry?.workspaceUri!==undefined;
     try {
-      const selected=entry||await chooseProject();
-      if(selected)await fn(selected);
+      let selected=entry;
+      if(automated){
+        const folder=vscode.workspace.workspaceFolders?.find(f=>f.uri.toString()===entry.workspaceUri);
+        if(!folder)return {status:'InvalidInput',diagnostic:'Workspace not open.'};
+        const manifest=parseProjectManifest(Buffer.from(await vscode.workspace.fs.readFile(projectUri(folder,MANIFEST))).toString('utf8'));
+        const project=manifest.projects.find(p=>p.id===entry.projectId);
+        if(!project)return {status:'InvalidInput',diagnostic:'Unknown project.'};
+        selected={folder,project};
+        if(fn===openMappedWaveforms){
+          const choice=entry.waveform??(project.waveforms.length===1?project.waveforms[0]:undefined);
+          if(!choice||!project.waveforms.includes(choice))return {status:'NeedsInput',diagnostic:'Select a manifest waveform.',choices:project.waveforms};
+          selected.project={...project,waveforms:[choice]};
+        }
+      }
+      selected=selected||await chooseProject();
+      if(!selected)return {status:'Cancelled'};
+      const detail=await fn(selected,automated);
       explorer.refresh();
-    }catch(e){vscode.window.showErrorMessage('SharpHDL: '+e.message);}
+      return {status:'Success',...(fn===showMappedSignals?detail:{})};
+    }catch(e){
+      if(!automated)void vscode.window.showErrorMessage('SharpHDL: '+e.message);
+      return {status:'Failed',diagnostic:e.message};
+    }
   }
   context.subscriptions.push(explorer,view,
     vscode.commands.registerCommand('sharphdl.buildDesign',(entry,token)=>dispatch('sharphdl.buildDesign',entry,token)),
@@ -271,16 +292,16 @@ function registerProjectIntegration(context) {
     vscode.commands.registerCommand('sharphdl.jumpToMapped',entry=>invoke(jumpToMapped,entry)),
     vscode.commands.registerCommand('sharphdl.showMappedSignals',entry=>invoke(showMappedSignals,entry)),
     vscode.commands.registerCommand('sharphdl.openWaveforms',entry=>invoke(openMappedWaveforms,entry)),
-    vscode.commands.registerCommand('sharphdl.refreshProjects',()=>explorer.refresh()),
-    vscode.commands.registerCommand('sharphdl.generateProvenance',async()=>{
+    vscode.commands.registerCommand('sharphdl.refreshProjects',()=>{explorer.refresh();return {status:'Success'};}),
+    vscode.commands.registerCommand('sharphdl.generateProvenance',async(_,token)=>{
       const folder=(vscode.workspace.workspaceFolders||[])[0];
-      if(!folder)return vscode.window.showErrorMessage('Open the SharpHDL repository first');
+      if(!folder)return {status:'NeedsInput',diagnostic:'Open the SharpHDL repository first'};
       try {
         const status=await taskProcess(folder,'Generate HLS source provenance','make',['vscode-provenance'],
-          undefined,vscode.TaskRevealKind.Always);
+          token,vscode.TaskRevealKind.Always);
         explorer.refresh();
-        if(status!==0)vscode.window.showErrorMessage('Provenance generation failed; see task terminal');
-      }catch(e){vscode.window.showErrorMessage(String(e.message||e));}
+        return {status:token?.isCancellationRequested?'Cancelled':status===0?'Success':'Failed',exitCode:status};
+      }catch(e){return {status:'Failed',diagnostic:String(e.message||e)};}
     }));
   const watcher=vscode.workspace.createFileSystemWatcher('**/sharphdl.project.json');
   watcher.onDidChange(()=>explorer.refresh());
@@ -288,4 +309,4 @@ function registerProjectIntegration(context) {
   watcher.onDidDelete(()=>explorer.refresh());
   context.subscriptions.push(watcher);
 }
-module.exports={registerProjectIntegration};
+module.exports={registerProjectIntegration,taskProcess};

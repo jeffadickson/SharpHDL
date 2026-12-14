@@ -1,6 +1,15 @@
 # Local tool execution through MCP
 
-The stdio server exposes 38 typed command registrations.
+The stdio server exposes 87 typed command registrations.
+
+For the 14 editor and 16 DAP tools, configure `sharphdl.mcpAssembly` with
+the absolute path of SharpHDL.Mcp.dll in a trusted workspace and select the
+SharpHDL server from the extension's MCP provider. Standalone servers
+without the editor connection report Unavailable for those tools.
+Use `sharphdl_editor_refreshProjects` with `{"request":{}}` to check the bridge.
+Pass DAP arguments in request.arguments. Project commands take workspaceUri
+and projectId. See [the inventory](../../docs/COMMAND_COVERAGE.md) for
+session boundaries and the 19 workload registrations.
 Pass an existing SharpHDL checkout as `request.workspace` to
 `sharphdl_provenance_generate`. This replaces the polynomial Verilog and
 source map in generated/vscode. Check the returned mappings count. A
@@ -78,7 +87,7 @@ dotnet run --project tools/SharpHDL.ToolCli -- list
 The adapter pins ModelContextProtocol 2.4.0 and Microsoft.Extensions.Hosting
 10.0.14. The SDK package declares Apache-2.0. Keeping it in this project
 preserves the dependency boundary of the existing runner. HTTP hosting,
-authentication and the remaining application command adapters are open work.
+authentication and broader host qualification are open work.
 
 Nine additional tools invoke the same typed registrations as the campaign CLIs and RTL/formal/simulation/certifying/timing runners.
 

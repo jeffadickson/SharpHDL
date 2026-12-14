@@ -133,6 +133,16 @@ test('headless DAP exercises launch, Portable PDB source breakpoints, stackTrace
 
   try {
     const { SharpHDLAdapter } = loadAdapterWithFakeVsCode();
+    // Run through the bridge with the production adapter and a loopback
+    // simulator. The response listener must survive asynchronous HTTP I/O.
+    const automation = new SharpHDLAdapter([]);
+    try {
+      const dispatch = require('./editorBridge').createDispatcher({workspace:{isTrusted:true}},automation);
+      assert.equal((await dispatch('dap.launch',{arguments:{baseUrl}})).status,'Success');
+      assert.equal((await dispatch('dap.threads',{})).body.threads[0].name,'Hardware clock');
+      assert.equal((await dispatch('dap.stackTrace',{})).body.stackFrames.length,1);
+      assert.equal((await dispatch('dap.disconnect',{})).status,'Success');
+    } finally { automation.dispose(); }
     const { validateCondition } = require('./hardwareBreakpoints');
     const conds = [validateCondition({ kind: 'cycle', value: 3 })];
     const adapter = new SharpHDLAdapter(conds);

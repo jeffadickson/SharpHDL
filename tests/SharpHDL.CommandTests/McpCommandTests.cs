@@ -72,7 +72,7 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.Equal("validate", result.GetProperty("stage").GetString());
-        Assert.Equal(38, (await client.ListToolsAsync()).Count);
+        Assert.Equal(87, (await client.ListToolsAsync()).Count);
     }
 
     [Theory]
@@ -90,7 +90,7 @@ public sealed class McpCommandTests
         Assert.True(response.IsError);
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("campaign").GetProperty("status").GetString());
-        Assert.Equal(38, (await client.ListToolsAsync()).Count);
+        Assert.Equal(87, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -136,11 +136,17 @@ public sealed class McpCommandTests
             VeloFormalRunner.Command.Descriptor, VerilatorRunner.Command.Descriptor,
             CertifyingBuildRunner.Command.Descriptor, TimingAttributionRunner.Command.Descriptor,
             FormalCounterexampleRunner.Command.Descriptor }
+            .Concat(WorkloadCommands.All.Select(c=>c.Descriptor))
+            .Concat(EditorCommands.All.Select(c=>c.Descriptor))
             .Concat(SharpHDL.Cli.DesignCommands.All.Values.Select(c => c.Descriptor))
             .Concat(new SharpHDL.Live.DebugCommands(new SharpHDL.Live.UnifiedDebugService())
                 .Registrations().Select(c => c.Descriptor));
         Assert.Equal(expected.Select(item => item.McpName).Order(), tools.Select(item => item.Name).Order());
         Assert.All(tools, tool => Assert.Contains("request", tool.JsonSchema.GetRawText()));
+        var absent = await client.CallToolAsync("sharphdl_demo_core",
+            new Dictionary<string,object?> { ["request"]=new WorkloadRequest(NewEvidence(),NewEvidence()) });
+        Assert.True(absent.IsError);
+        Assert.Equal("InvalidInput",Outcome(absent).GetProperty("status").GetString());
         string cliEvidence = NewEvidence();
         var cli = await HdlToolRunner.RunAsync(Dotnet,
             ["exec", "--runtimeconfig", RuntimePath("SharpHDL.ToolCli"), AssemblyPath("SharpHDL.ToolCli"), "list"],
@@ -187,7 +193,7 @@ public sealed class McpCommandTests
         var result = Outcome(response);
         Assert.Equal("InvalidInput", result.GetProperty("status").GetString());
         Assert.False(Directory.Exists(output));
-        Assert.Equal(38, (await client.ListToolsAsync()).Count);
+        Assert.Equal(87, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -197,7 +203,7 @@ public sealed class McpCommandTests
         var response = await client.CallToolAsync("sharphdl_tool_run",
             new Dictionary<string, object?> { ["request"] = "not an object" });
         Assert.True(response.IsError);
-        Assert.Equal(38, (await client.ListToolsAsync()).Count);
+        Assert.Equal(87, (await client.ListToolsAsync()).Count);
     }
 
     [Fact]
@@ -223,7 +229,7 @@ public sealed class McpCommandTests
                 await Task.Delay(50);
             using var retained = JsonDocument.Parse(await File.ReadAllTextAsync(manifest));
             Assert.Equal("Cancelled", retained.RootElement.GetProperty("Status").GetString());
-            Assert.Equal(38, (await client.ListToolsAsync()).Count);
+            Assert.Equal(87, (await client.ListToolsAsync()).Count);
         }
         finally
         {
