@@ -1,6 +1,23 @@
 # SharpHDL handoff
 
-## Integrated follow-up — 2026-12-14
+## Dynamic CIL and tool qualification — 2026-12-14
+
+See [follow-up evidence](docs/verification/loop-followup-521b20e.md).
+Keep CI disabled and Native AOT deferred. Both ExternalOptional tests now
+have passing local runs with explicit tool paths. Reuse the existing Windows
+VeloFormal release and isolated Linux OSS CAD Suite. No hardware programming.
+The existing StrictDoc JSON validates against 70/70 mappings, with 35
+partial entries. Rebuild the HTML site before distributing the new trace.
+
+Use SequentialOptions.DirectRamLoads and Stallable with BuildScheduledSequential
+for opt-in direct capture and an advance input. The dynamic update loop takes
+23 enabled execution edges per additional iteration versus 24 with buffering.
+The next step is to schedule overlapping iterations with fault ordering and
+independent occupancy checks. General II optimization remains open.
+There are 38 MCP registrations. Editor and DAP breakpoint commands act on
+editor state. See docs/COMMAND_COVERAGE.md for outstanding surfaces.
+
+## Historical integrated follow-up — 2026-12-14
 
 Started from clean 9a32187 on maintenance/integrated-qualification-2026-12-13.
 See [qualification and replay instructions](docs/verification/handoff-2026-12-14.md).

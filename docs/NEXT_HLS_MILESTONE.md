@@ -16,6 +16,11 @@ The prior gates below are foundations, not evidence that this requirement is
 complete; the newer scalar-expression RTL bridge also does not close it.
 The [static loop trial](verification/handoff-2026-12-14.md) covers byte
 reductions and indexed updates using a shared region scheduler.
+The [dynamic CIL trial](verification/loop-followup-521b20e.md) separately
+exercises runtime addresses, stalls, partial commits and fault offsets.
+Direct capture removes the load wait state. Both options default to false
+to preserve existing state encodings and interface shape. Advance gates the
+whole machine, including acceptance and timeout counting. Reset takes priority.
 
 Before substantial implementation, record a reuse assessment and bounded trial
 of suitable existing scheduling/compiler facilities, preserving the repository's

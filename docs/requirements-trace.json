@@ -1,6 +1,327 @@
 {
   "entries": [
     {
+      "uid": "BUILD-REG-001",
+      "status": "partial",
+      "implementation": [
+        "tests/Tests.csproj",
+        "src/SharpHDL/SharpHDL.csproj"
+      ],
+      "tests": [
+        {
+          "file": "tests/Program.cs",
+          "method": "static void Main"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Standalone regression execution is separate from xUnit."
+    },
+    {
+      "uid": "CIL-CFG-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/InstructionControlFlow.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/InstructionControlFlowTests.cs",
+          "method": "Snapshots_survive_input_mutation_and_reject_output_mutation"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/InstructionControlFlowTests.cs",
+          "method": "Malformed_inputs_are_rejected"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Finite snapshots and malformed input cases."
+    },
+    {
+      "uid": "CIL-CFG-002",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/InstructionControlFlow.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/InstructionControlFlowTests.cs",
+          "method": "Random_graphs_match_independent_transitive_closure"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/InstructionControlFlowTests.cs",
+          "method": "Canonical_order_is_independent_of_insertion_order"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Bounded graphs and sampled permutations."
+    },
+    {
+      "uid": "CIL-CFG-003",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL/ScheduledSequentialCil.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/InstructionControlFlowTests.cs",
+          "method": "Scheduled_compilation_exposes_actual_instruction_flow"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Only legacy scheduling preserves wait state encodings."
+    },
+    {
+      "uid": "CIL-DIAG-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL/CilDiagnostic.cs",
+        "src/SharpHDL/PortablePdbSourceMap.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/CilDiagnosticTests.cs",
+          "method": "Unsupported_opcode_has_structured_source_location"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/CilDiagnosticTests.cs",
+          "method": "Malformed_symbols_do_not_replace_the_compiler_rejection"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Source spans require matching symbols."
+    },
+    {
+      "uid": "CIL-SCHED-SHIFT-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL/ScheduledCilShiftLowering.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledShiftTests.cs",
+          "method": "Cil_shifts_match_native_and_legacy"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Int32 kernels only."
+    },
+    {
+      "uid": "CIL-SCHED-SOURCE-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL/ScheduledSequentialCil.cs",
+        "src/SharpHDL/PortablePdbSourceMap.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledSourceMapTests.cs",
+          "method": "Hidden_regions_and_encoded_states_are_not_assigned_guessed_lines"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledSourceMapTests.cs",
+          "method": "Missing_and_mismatched_symbols_have_explicit_status"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "No inferred source spans for missing or hidden symbols."
+    },
+    {
+      "uid": "SCHED-ARITH-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/ScheduledArithmetic.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledArithmeticTests.cs",
+          "method": "Capacity_two_shares_across_states"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledArithmeticTests.cs",
+          "method": "Oversubscription_is_rejected_even_with_false_guards"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Binding tests do not qualify physical DSP mapping."
+    },
+    {
+      "uid": "SCHED-MEM-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/ScheduledMachine.cs",
+        "examples/ScheduledBankedTable.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledBankedMemoryTests.cs",
+          "method": "Independent_banks_roundtrip_boundary_addresses"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledBankedMemoryTests.cs",
+          "method": "Explicit_hints_are_preserved"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Inference hints do not guarantee vendor RAM placement."
+    },
+    {
+      "uid": "SCHED-PARITY-001",
+      "status": "partial",
+      "implementation": [
+        "tools/SharpHDL.AxiFirRtlDemo/ScheduledSuiteReplay.cs",
+        "tools/SharpHDL.AxiFirRtlDemo/CoreReplay.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledResetTests.cs",
+          "method": "Reset_at_each_table_phase_retains_exact_commits"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledResetTests.cs",
+          "method": "Independently_scheduled_kernels_preserve_separate_state"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Managed phase checks alone cannot qualify HDL parity."
+    },
+    {
+      "uid": "SCHED-TABLE-001",
+      "status": "partial",
+      "implementation": [
+        "examples/ScheduledTable.cs",
+        "tests/Shared/ScheduledTableCampaign.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledTableTests.cs",
+          "method": "Table_matches_independent_array_and_protocol_model"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Selected address widths and bounded sequences."
+    },
+    {
+      "uid": "SCHED-VAL-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/ScheduledMachine.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Foreign_expression_leaves_are_rejected"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Nested_foreign_expression_fuzz"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Directed builder cases and bounded inputs."
+    },
+    {
+      "uid": "SCHED-VAL-002",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/ScheduledMachine.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Lowering_freezes_every_state_mutation"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Unknown_transition_can_be_repaired_after_failed_lowering"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Directed builder cases and bounded inputs."
+    },
+    {
+      "uid": "SCHED-VAL-003",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL.HLS/ScheduledMachine.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Invalid_declarations_are_transactional"
+        },
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledMachineValidationTests.cs",
+          "method": "Scheduler_state_name_is_reserved"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Directed builder cases and bounded inputs."
+    },
+    {
+      "uid": "SCHED-VERIFY-002",
+      "status": "partial",
+      "implementation": [
+        "tools/SharpHDL.ScheduledFuzz/Program.cs",
+        "tools/run-scheduled-fuzz.sh",
+        "tests/SharpHDL.UnitTests/stryker-table.json"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/ScheduledSemanticTests.cs",
+          "method": "Priority_hold_and_simultaneous_commit_follow_contract"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md",
+        "docs/verification/followup-mutant-dispositions.json"
+      ],
+      "limitations": "Historical mutant dispositions do not qualify all current source."
+    },
+    {
+      "uid": "TEST-PROV-001",
+      "status": "partial",
+      "implementation": [
+        "src/SharpHDL/HardwareSourceProvenance.cs"
+      ],
+      "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/HardwareSourceProvenanceTests.cs",
+          "method": "Generated_pipeline_emits_only_real_source_and_RTL_locations"
+        }
+      ],
+      "evidence": [
+        "docs/verification/loop-followup-521b20e.md"
+      ],
+      "limitations": "Platform and checkout layout coverage is finite."
+    },
+    {
       "uid": "QUAL-ARTIFACT-001",
       "status": "verified_bounded",
       "implementation": ["tests/SharpHDL.UnitTests/SharpHDL.UnitTests.csproj", "tests/SharpHDL.UnitTests/DebugServiceAndCliTests.cs", "tests/SharpHDL.UnitTests/ProcessIntegrationCollection.cs", "tools/SharpHDL.Live/UnifiedDebugService.cs"],
@@ -23,10 +344,10 @@
     {
       "uid": "SCHED-AUTO-001",
       "status": "partial",
-      "implementation": ["src/SharpHDL/AutomaticRamLoop.cs", "src/SharpHDL.HLS/ScheduledRegions.cs", "src/SharpHDL.HLS/ScheduledMachine.cs"],
-      "tests": [{"file":"tests/SharpHDL.UnitTests/AutomaticRamLoopTests.cs","method":"Reduction_and_alias_updates_match_under_stalls"},{"file":"tests/automatic-ram-loop.sv","method":"memory mismatch"}],
-      "evidence": ["docs/verification/handoff-2026-12-14.md"],
-      "limitations": "SCHED-012 remains partial. Static byte RAM expression loops only. Dynamic CIL indexing, full profiles, runtime faults, II objectives, source maps and reset at every phase remain open."
+      "implementation": ["src/SharpHDL/AutomaticRamLoop.cs", "src/SharpHDL.HLS/ScheduledRegions.cs", "src/SharpHDL.HLS/ScheduledMachine.cs", "src/SharpHDL/ScheduledSequentialCil.cs", "src/SharpHDL.RTL/CoreVerilogEmitter.cs"],
+      "tests": [{"file":"tests/SharpHDL.UnitTests/AutomaticRamLoopTests.cs","method":"Reduction_and_alias_updates_match_under_stalls"},{"file":"tests/automatic-ram-loop.sv","method":"memory mismatch"},{"file":"tests/SharpHDL.UnitTests/DynamicLoopTests.cs","method":"Direct_capture_removes_one_edge_per_iteration_and_preserves_fault_prefix"},{"file":"tests/dynamic-loop.sv","method":"store mismatch"}],
+      "evidence": ["docs/verification/handoff-2026-12-14.md","docs/verification/loop-followup-521b20e.md"],
+      "limitations": "SCHED-012 remains partial. Sequential dynamic CIL and static expression schedules are separate. General loop overlap, II objectives and unified operator profiles remain open."
     },
     {
       "evidence": [
@@ -161,6 +482,10 @@
         {
           "method": "Unsupported_opcodes_report_original_method_and_il",
           "file": "tests/SharpHDL.UnitTests/ScheduledCilTests.cs"
+        },
+        {
+          "method": "Invalid_store_cannot_wrap_to_zero_and_stalls_do_not_consume_timeout",
+          "file": "tests/SharpHDL.UnitTests/DynamicLoopTests.cs"
         }
       ],
       "limitations": "Bounded supported CIL profile only; arbitrary C# and complete source-to-hardware compilation remain unsupported.",
@@ -951,10 +1276,10 @@
     {
       "uid": "RAIL-MCP-001",
       "status": "partial",
-      "implementation": ["src/SharpHDL.Tooling/ToolCommandRegistry.cs", "tools/SharpHDL.Mcp/Program.cs", "tools/SharpHDL.DocBuilder/DocumentationCommand.cs", "tools/SharpHDL.EquivalenceCli/EquivalenceCommand.cs", "tools/SharpHDL.Cli/DesignCommands.cs", "tools/SharpHDL.Live/DebugCommands.cs"],
-      "tests": [{"file":"tests/SharpHDL.CommandTests/McpCommandTests.cs","method":"Design_and_debug_tools_share_state_and_recover_from_invalid_requests"}],
-      "evidence": ["docs/COMMAND_COVERAGE.md", "docs/verification/handoff-2026-12-14.md"],
-      "limitations": "CLI and Live now share typed handlers with MCP. Discovery covers 37 tools. Editor, DAP, standalone demos and campaigns remain partial. No physical programming verified."
+      "implementation": ["src/SharpHDL.Tooling/ToolCommandRegistry.cs", "tools/SharpHDL.Mcp/Program.cs", "tools/SharpHDL.DocBuilder/DocumentationCommand.cs", "tools/SharpHDL.EquivalenceCli/EquivalenceCommand.cs", "tools/SharpHDL.Cli/DesignCommands.cs", "tools/SharpHDL.Live/DebugCommands.cs", "tools/SharpHDL.Provenance/ProvenanceCommand.cs", "vscode/sharphdl/hardwareBreakpoints.js", "vscode/sharphdl/extension.js"],
+      "tests": [{"file":"tests/SharpHDL.CommandTests/McpCommandTests.cs","method":"Design_and_debug_tools_share_state_and_recover_from_invalid_requests"},{"file":"vscode/sharphdl/dap.test.js","method":"editor and DAP breakpoint operations"}],
+      "evidence": ["docs/COMMAND_COVERAGE.md", "docs/verification/handoff-2026-12-14.md", "docs/verification/loop-followup-521b20e.md"],
+      "limitations": "38 tools including standalone provenance. Editor and DAP share hardware breakpoint actions locally. Other editor operations, standalone demos and campaigns remain partial. No physical programming verified."
     },
     {
       "uid": "RAIL-CAMPAIGN-MCP-001",

@@ -5,7 +5,8 @@ TITLE: Scheduled machine compiler boundary requirements
 UID: SCHED-AUTO-001
 TITLE: Unified memory-aware automatic HLS scheduling
 STATEMENT: >>>
-Priority: P1. Status: partial. Static expression loops have bounded evidence.
+Priority: P1. Status: partial. Static expression loops and sequential dynamic
+CIL have separate bounded evidence. Unified scheduling remains open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
 
@@ -186,8 +187,12 @@ TITLE: Stateful CIL through scheduled Core lowering
 STATEMENT: >>>
 An opt-in frontend shall reuse existing CIL decoding and stack/control-flow
 analysis to lower static integer/Boolean control flow, runtime loops and one
-uint[] RAM through ScheduledMachineBuilder. Instructions execute one per edge;
-loads add one wait edge; arguments latch only on start while idle. Bounds/watchdog
+uint[] RAM through ScheduledMachineBuilder. Instructions execute one per enabled
+edge. Loads add one wait edge by default. DirectRamLoads captures synchronous
+read data into the evaluation stack without an extra wait. Stallable requires
+advance for acceptance, instruction edges, RAM writes and watchdog accounting.
+Arguments latch only on accepted start while idle. Bounds failures report
+fault_il and suppress the invalid access while retaining earlier stores. Bounds/watchdog
 faults complete explicitly. Register reset retains committed RAM writes. Preserve
 method/IL-offset state provenance and reject unsupported opcodes without fallback.
 Implementation: ScheduledSequentialCil.cs; ScheduledValue integer operations.
