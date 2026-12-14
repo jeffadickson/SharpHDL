@@ -6,6 +6,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/SharpHDL.Tooling/SharpHDL.Tooling.csproj" />
     <ProjectReference Include="../../src/SharpHDL/SharpHDL.csproj" />
     <Compile Include="../../examples/ScheduledPipeline.cs" Link="ScheduledPipeline.cs" />
   </ItemGroup>

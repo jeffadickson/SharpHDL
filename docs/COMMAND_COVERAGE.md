@@ -15,7 +15,7 @@ executed qualification has its own scope in the verification records.
 | Unified CLI list, elaborate, simulate, diagram, inspect, debug-tui | DesignCommands with per-invocation writers | Registered, scripted debugging requires Script |
 | Unified CLI build-tang20k | Calls the shared Gowin runner | Gowin build registered with MCP |
 | Unified CLI flash | DesignCommands hardware adapter | Registered, hardware execution unverified |
-| Provenance generation | Console arguments and file generation | Open |
+| Provenance generation | ProvenanceCommand, console and stdio | sharphdl_provenance_generate |
 | Live targets/target, state, reset, step/stepBack/run, watches, breakpoints, memory, VCD, snapshot, schematic, hierarchy, pipeline-trace | DebugCommands and UnifiedDebugService | Registered, one session per server |
 | VS Code buildDesign, runDesign | Shared editor dispatcher, typed outcomes | Cross-process registry / MCP open |
 | VS Code selectAndBuildDesign, selectAndRunDesign | Interactive adapters to editor dispatcher | UI adapters |
@@ -25,7 +25,7 @@ executed qualification has its own scope in the verification records.
 | VS Code openVerificationFile | Delegates to vscode.open | Typed command / MCP open |
 | VS Code jumpToMapped, showMappedSignals, openWaveforms | Interactive project adapters | Typed command / MCP open |
 | VS Code generateProvenance | Make task adapter | Typed command / MCP open |
-| VS Code addHardwareBreakpoint, clearHardwareBreakpoints | Extension callbacks | Typed command / MCP open |
+| VS Code addHardwareBreakpoint, clearHardwareBreakpoints | Shared dispatchBreakpoint handler with DAP custom requests | Editor session only. MCP debug break and clear target the server session |
 | DAP initialize, launch, configurationDone, threads, stackTrace, scopes, variables, next, stepIn, stepOut, stepBack, continue, pause, setBreakpoints, disconnect | Protocol adapter to the unified debug service | Shared registration / MCP coverage open |
 | Z80Demo, CoreHlsDemo, CilCoreDemo, AxiFirRtlDemo | Specialized console entry points | Typed command / MCP open |
 | MultiplierBench, SimulatorBench, SimulatorBenchmarks, ScheduledBench, NativeTinyRisc | Benchmark entry points | Typed command / MCP open |
@@ -39,8 +39,8 @@ Cancellation propagates to the existing process runner. Execution can change
 files through the selected executable and has no general undo operation.
 Callers select trusted local executables, as with the existing CLI.
 
-The MCP server registers 37 commands including eight design and nineteen debug operations. Their authoritative names and
-handlers are composed in tools/SharpHDL.Mcp/Program.cs from DesignCommands.All and DebugCommands.Registrations plus ten existing tools. The typed live
+The MCP server registers 38 commands including eight design and nineteen debug operations. Their authoritative names and
+handlers are composed in tools/SharpHDL.Mcp/Program.cs from DesignCommands.All and DebugCommands.Registrations plus provenance and ten existing tools. The typed live
 service and unified CLI advances do not by themselves close RAIL-MCP-001.
 
 ## Reuse decision

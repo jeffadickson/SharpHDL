@@ -17,6 +17,7 @@ builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogL
 var debugger = new SharpHDL.Live.DebugCommands(new SharpHDL.Live.UnifiedDebugService());
 McpServerTool[] tools =
 [
+    CreateTool(SharpHDL.Provenance.ProvenanceCommand.Command, result => result.ExitCode != 0),
     .. SharpHDL.Cli.DesignCommands.All.Values.Select(command => CreateTool(command, result => result.ExitCode != 0)),
     .. debugger.Registrations().Select(command => CreateTool(command, result => !result.Success)),
     CreateTool(ToolCommandRegistry.Command, result => result.ExitCode != 0),

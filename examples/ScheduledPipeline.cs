@@ -3,6 +3,9 @@ using SharpHDL;
 public static class ScheduledPipeline
 {
     // Two parallel paths reconverge at the second multiply; x must also be delayed for XOR.
+    // This method's CIL is compiler input. Injected coverage calls would
+    // change the hardware program. Keep the host builder instrumented.
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     [HardwareProcess]
     public static void Polynomial(HwStream<ushort> input,HwStream<ushort> output)
     {

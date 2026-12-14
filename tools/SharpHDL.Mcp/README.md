@@ -1,6 +1,10 @@
 # Local tool execution through MCP
 
-The stdio server exposes 37 typed command registrations.
+The stdio server exposes 38 typed command registrations.
+Pass an existing SharpHDL checkout as `request.workspace` to
+`sharphdl_provenance_generate`. This replaces the polynomial Verilog and
+source map in generated/vscode. Check the returned mappings count. A
+workspace outside the compiled source tree can yield zero source matches.
 The eight `sharphdl_design_` suffixes are `list`, `elaborate`, `simulate`,
 `diagram`, `inspect`, `debug_tui`, `build_tang20k` and `flash`. Pass CLI options
 as camel-case string fields inside `request`, including `cycles` and `snapshotIn`.
