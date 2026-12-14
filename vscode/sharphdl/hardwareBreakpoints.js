@@ -24,4 +24,24 @@ function matches(state,condition) {
  }
  return Array.isArray(state.stageOccupied)&&state.stageOccupied[c.index]===true;
 }
-module.exports={validateCondition,matches,FIELDS};
+/** Shared editor and debug-adapter mutations. Snapshot the validated
+ * condition so a caller cannot change a running session by retaining it.
+ * @param {object[]} conditions
+ * @param {string} operation
+ * @param {object} [input]
+ * @returns {{status:'Success'|'InvalidInput',count:number,diagnostic?:string}}
+ */
+function dispatchBreakpoint(conditions,operation,input) {
+  try {
+    if(operation==='sharphdl.addHardwareBreakpoint') {
+      const condition=validateCondition({...input});
+      conditions.push(Object.freeze(condition));
+    } else if(operation==='sharphdl.clearHardwareBreakpoints') {
+      conditions.length=0;
+    } else return {status:'InvalidInput',count:conditions.length,diagnostic:'Unknown breakpoint operation'};
+    return {status:'Success',count:conditions.length};
+  } catch(error) {
+    return {status:'InvalidInput',count:conditions.length,diagnostic:error.message};
+  }
+}
+module.exports={validateCondition,matches,FIELDS,dispatchBreakpoint};

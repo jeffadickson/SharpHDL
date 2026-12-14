@@ -4,7 +4,7 @@ const path = require('node:path');
 const {parseDiagnostics} = require('./verilator');
 const {registerVerificationExplorer} = require('./verificationExplorer');
 const {registerProjectIntegration} = require('./projectIntegration');
-const {matches,FIELDS}=require('./hardwareBreakpoints');
+const {matches,FIELDS,dispatchBreakpoint}=require('./hardwareBreakpoints');
 const hardwareConditions=[];
 const adapters=new Set();
 
@@ -38,6 +38,13 @@ class SharpHDLAdapter {
   async handleMessage(req) {
     try {
       switch(req.command) {
+        case 'sharphdl.addHardwareBreakpoint':
+        case 'sharphdl.clearHardwareBreakpoints': {
+          const result=dispatchBreakpoint(this.conditions,req.command,req.arguments);
+          if(result.status==='Success')this.response(req,result);
+          else this.error(req,result.diagnostic);
+          break;
+        }
         case 'initialize':
           this.response(req,{
             supportsConfigurationDoneRequest:true,
@@ -182,7 +189,7 @@ class SharpHDLAdapter {
           this.response(req,{breakpoints:verifiedBps});
         }break;
         case 'disconnect':this.cancelled=true;this.response(req);this.event('terminated');break;
-        default:this.response(req);
+        default:this.error(req,'Unsupported DAP command: '+req.command);
       }
     } catch(e) { this.error(req,String(e.message||e)); }
   }
@@ -268,7 +275,8 @@ function runVerilatorLint(document, diagnostics, output) {
   });
 }
 function activate(context) {
-  context.subscriptions.push(vscode.commands.registerCommand('sharphdl.addHardwareBreakpoint',async()=>{
+  context.subscriptions.push(vscode.commands.registerCommand('sharphdl.addHardwareBreakpoint',async input=>{
+    if(input!==undefined)return dispatchBreakpoint(hardwareConditions,'sharphdl.addHardwareBreakpoint',input);
     const choice=await vscode.window.showQuickPick(['Cycle threshold',...FIELDS,'Occupied pipeline stage'],{placeHolder:'Hardware breakpoint condition (post-edge)'});
     if(!choice)return;
     let condition;
@@ -281,12 +289,13 @@ function activate(context) {
       if(answer===undefined)return;
       condition={kind:'stage',index:Number(answer)};
     }else condition={kind:'boolean',field:choice};
-    hardwareConditions.push(condition);
+    const result=dispatchBreakpoint(hardwareConditions,'sharphdl.addHardwareBreakpoint',condition);
+    if(result.status!=='Success'){vscode.window.showErrorMessage(result.diagnostic);return result;}
     vscode.window.showInformationMessage('Hardware breakpoint added: '+JSON.stringify(condition));
+    return result;
   }));
   context.subscriptions.push(vscode.commands.registerCommand('sharphdl.clearHardwareBreakpoints',()=>{
-    hardwareConditions.length=0;
-    vscode.window.showInformationMessage('Hardware breakpoint conditions cleared');
+    return dispatchBreakpoint(hardwareConditions,'sharphdl.clearHardwareBreakpoints');
   }));
   registerVerificationExplorer(context);
   registerProjectIntegration(context);

@@ -6,7 +6,9 @@ const Module = require('node:module');
 
 class FakeEventEmitter {
   constructor() { this.listeners = []; }
-  get event() { return fn => { this.listeners.push(fn); return { dispose: () => {} }; }; }
+  get event() { return fn => { this.listeners.push(fn); return { dispose: () => {
+    this.listeners=this.listeners.filter(listener=>listener!==fn);
+  } }; }; }
   fire(v) { for (const fn of this.listeners) fn(v); }
   dispose() { this.listeners.length = 0; }
 }
@@ -32,6 +34,27 @@ function loadAdapterWithFakeVsCode() {
     Module._load = origLoad;
   }
 }
+
+test('editor and DAP breakpoint operations reject invalid mutations and snapshot input', async () => {
+  const {SharpHDLAdapter}=loadAdapterWithFakeVsCode();
+  const conditions=[];
+  const adapter=new SharpHDLAdapter(conditions);
+  const replies=[];
+  adapter.onDidSendMessage(message=>replies.push(message));
+  const send=async(command,input)=>{
+    await adapter.handleMessage({seq:replies.length+1,command,arguments:input});
+    return replies.at(-1);
+  };
+  const add='sharphdl.addHardwareBreakpoint';
+  const input={kind:'stage',index:255};
+  assert.equal((await send(add,input)).body.count,1);
+  input.index=256;
+  assert.equal((await send(add,input)).success,false);
+  assert.deepEqual(conditions,[{kind:'stage',index:255}]);
+  assert.equal((await send('unsupported')).success,false);
+  assert.equal((await send('sharphdl.clearHardwareBreakpoints')).body.count,0);
+  adapter.dispose();
+});
 
 test('headless DAP exercises launch, Portable PDB source breakpoints, stackTrace, variables, evaluate, stepBack, and TinyRisc Hello World halt', async () => {
   let target = 'cil-pipeline';
@@ -150,8 +173,21 @@ test('headless DAP exercises launch, Portable PDB source breakpoints, stackTrace
     assert.equal(backResp.success, true);
     assert.equal(adapter.state.cycle, 0);
 
-    await send('continue');
-    await new Promise(r => setTimeout(r, 80));
+    // Subscribe before continuing. A response acknowledges the request,
+    // while only the stopped event signals the final observed hardware edge.
+    const resume = (session, request) => new Promise((resolve,reject)=>{
+      const finish = error => {
+        clearTimeout(timer);
+        subscription.dispose();
+        if(error)reject(error);else resolve();
+      };
+      const subscription=session.onDidSendMessage(m=>{
+        if(m.type==='event' && m.event==='stopped')finish();
+      });
+      const timer=setTimeout(()=>finish(new Error('Missing stopped event')),10000);
+      request('continue').then(r=>{if(!r.success)finish(new Error(r.message));},finish);
+    });
+    await resume(adapter,send);
     assert.equal(adapter.state.cycle, 3);
 
     // 2. TinyRisc target with RAM/UART inspection and halt
@@ -166,8 +202,7 @@ test('headless DAP exercises launch, Portable PDB source breakpoints, stackTrace
     };
 
     await send2('launch', { baseUrl, target: 'tinyrisc' });
-    await send2('continue');
-    await new Promise(r => setTimeout(r, 80));
+    await resume(adapter2,send2);
     assert.equal(adapter2.state.halted, true);
 
     const uartEval = await send2('evaluate', { expression: 'uart' });
