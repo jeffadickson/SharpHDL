@@ -6,6 +6,7 @@ namespace SharpHDL.UnitTests;
 /// <summary>Run actual compiled CIL against the independent CLR method.</summary>
 public sealed class DynamicLoopTests
 {
+    /// <summary>Independent CLR oracle and input method for the scheduled compiler.</summary>
     public static uint Update(uint[] words, uint start, uint count)
     {
         uint total = 0;
@@ -16,6 +17,48 @@ public sealed class DynamicLoopTests
             words[index] = total + 1;
         }
         return total;
+    }
+
+    /// <summary>Probe a rejected store through a later read on the same RAM.</summary>
+    public static uint Store(uint[] words, uint index, bool write)
+    {
+        if (write) words[index] = 123;
+        return words[0];
+    }
+
+    [Fact]
+    public void Invalid_store_cannot_wrap_to_zero_and_stalls_do_not_consume_timeout()
+    {
+        var method = typeof(DynamicLoopTests).GetMethod(nameof(Store))!;
+        var d = CilCompiler.BuildScheduledSequential(method, "Store", new SequentialOptions
+        {
+            MemoryDepth = 3, InitialMemory = [17, 18, 19], Stallable = true, DirectRamLoads = true, MaxCycles = 32
+        }).Design;
+        var m = new HardwareGraphMachine(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories);
+        m.Reset();
+        foreach (int write in new[] { 1, 0 })
+        {
+            m.SetInput("advance", 1);
+            m.SetInput("start", 1);
+            m.SetInput("arg1", 4); // Would alias word zero after a two-bit truncation.
+            m.SetInput("arg2", write);
+            m.Tick();
+            m.SetInput("start", 0);
+            m.SetInput("advance", 0);
+            for (int i = 0; i < 40; i++) m.Tick();
+            Assert.Equal(1, (int)m.ReadOutput("busy"));
+            m.SetInput("advance", 1);
+            for (int i = 0; i < 33 && m.ReadOutput("done") == 0; i++) m.Tick();
+            Assert.Equal(1, (int)m.ReadOutput("done"));
+            Assert.Equal(0, (int)m.ReadOutput("timeout"));
+            Assert.Equal(write, (int)m.ReadOutput("fault"));
+            if (write == 1)
+            {
+                int offset = (int)m.ReadOutput("fault_il");
+                Assert.Equal(0x9e, (int)method.GetMethodBody()!.GetILAsByteArray()![offset]); // stelem.i4
+            }
+            else Assert.Equal(17, (int)m.ReadOutput("result"));
+        }
     }
 
     [Fact]

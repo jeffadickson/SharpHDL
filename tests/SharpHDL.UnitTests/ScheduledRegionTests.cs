@@ -62,7 +62,8 @@ public sealed class ScheduledRegionTests
         var bad=plan.Starts.ToDictionary(p=>p.Key,p=>p.Value);bad["e_mul_second"]=3;
         Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(bad));
         bad=plan.Starts.ToDictionary(p=>p.Key,p=>p.Value);bad["f_store_sum"]=17;
-        Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(bad));
+        var dependency=Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(bad));
+        Assert.Contains("predecessor",dependency.Message);
     }
     /// <summary>Reproducible random operands/reset phases are compared with independent CLR modular arithmetic.</summary>
     [FsCheck.Xunit.Property(MaxTest=50,Replay="1145655947,296144285")]
@@ -137,7 +138,10 @@ public sealed class ScheduledRegionTests
         Assert.Equal(1,plan.CycleCount);Assert.Empty(plan.Dependencies["first"]);Assert.Empty(plan.Dependencies["second"]);
         plan.ValidateAssignments(new Dictionary<string,int>{{"first",4094},{"second",0}});
         foreach(int invalid in new[]{-1,4095,int.MaxValue})
-            Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(new Dictionary<string,int>{{"first",invalid},{"second",0}}));
+        {
+            var bounds=Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(new Dictionary<string,int>{{"first",invalid},{"second",0}}));
+            Assert.Contains("bounded",bounds.Message);
+        }
         Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(new Dictionary<string,int>{{"first",0}}));
         Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(new Dictionary<string,int>{{"first",0},{"second",0},{"extra",0}}));
         Assert.Throws<ArgumentException>(()=>plan.ValidateAssignments(new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase){{"FIRST",0},{"second",0}}));

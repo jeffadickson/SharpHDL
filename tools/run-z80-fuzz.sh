@@ -17,3 +17,7 @@ done
 export AFL_SKIP_BIN_CHECK=1 AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1
 afl-fuzz -i "$repo/tools/SharpHDL.Z80Fuzz/corpus" -o "$output/findings" -V "$seconds" -s 261027 -t 10000 -m none -- dotnet "$output/publish/SharpHDL.Z80Fuzz.dll"
 printf 'Z80 fuzz artifacts retained at %s\n' "$output"
+cat "$output/findings/default/fuzzer_stats"
+# AFL exits normally on budget expiry even if it retained a crash or hang.
+bash "$repo/tools/check-fuzz-crashes.sh" "$output/findings/default/crashes"
+bash "$repo/tools/check-fuzz-crashes.sh" "$output/findings/default/hangs"
