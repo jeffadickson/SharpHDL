@@ -1,6 +1,6 @@
 # Engineering/API documentation build
 
-The opt-in managed driver builds seven existing engineering pages, compiler XML
+The opt-in managed driver builds fifteen existing engineering pages, compiler XML
 from seven framework assemblies, and all tracked StrictDoc specifications. It
 validates `requirements-trace.json` against the **real** StrictDoc JSON export.
 Unmapped, historical and partial requirements remain open. Test references are
@@ -51,6 +51,10 @@ to requirement admission and repository-path validation. `bash tools/run-documen
 uses SharpFuzz 2.2.0 / AFL++, fixed seed 261026, native Linux output and retained
 malformed-input corpus findings. These checks do not establish complete document
 semantic correctness or automatically close product requirements.
+
+Allow up to 30 minutes each for requirements export and Sphinx rendering.
+The deadline for each API compilation remains ten minutes. Check the campaign
+result and documentation-summary.json before treating a site as complete.
 
 The 2026-12-13 integrated run exported and validated all requirements as JSON,
 but the combined HTML/JSON export exceeded the driver's ten-minute stage timeout.

@@ -46,7 +46,11 @@ public static class DocumentationCommand
         {
             string directory=Path.Combine(runs,(++sequence).ToString("D3"));
             campaign.EnterStage(stage,directory);
-            var result=await HdlToolRunner.RunAsync(executable,arguments,repo,directory,TimeSpan.FromMinutes(10),campaign.Token,maximumOutputBytes:8_388_608);
+            // StrictDoc renders the full specification tree serially, including
+            // cold template compilation. Keep independent tool deadlines bounded.
+            // Sphinx also copies the complete tracked source tree before rendering.
+            var deadline = TimeSpan.FromMinutes(stage is "requirements-export" or "render-site" ? 30 : 10);
+            var result=await HdlToolRunner.RunAsync(executable,arguments,repo,directory,deadline,campaign.Token,maximumOutputBytes:8_388_608);
             return(result,directory);
         }
         var inventory=await Run("inventory",git,["ls-files","-z"]);
