@@ -1,0 +1,15 @@
+{
+  "stryker-config": {
+    "project": "SharpHDL.csproj",
+    "configuration": "Release",
+    "additional-timeout": 30000,
+    "reporters": ["json", "progress"],
+    "test-case-filter": "FullyQualifiedName~ControlScheduleTests",
+    "concurrency": 2,
+    "mutate": [
+      "**/ScheduledSequentialCil.cs{14531..14693}",
+      "**/ScheduledSequentialCil.cs{15590..15753}",
+      "**/ScheduledSequentialCil.cs{27392..27617}"
+    ]
+  }
+}

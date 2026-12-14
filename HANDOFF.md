@@ -1,6 +1,22 @@
 # SharpHDL handoff
 
-## Arithmetic scheduling and qualification — 2026-12-14
+## Control flow and Windows qualification — 2026-12-14
+
+Started clean at 6dbf7cb. Keep CI off and Native AOT deferred. See
+[scheduled control](docs/verification/control-6dbf7cb.md) for block timing,
+nested loops, shared multiplier and shifter, tests and RTL replay. See
+[Windows MCP results](docs/verification/windows-mcp-6dbf7cb.md) for all
+19 routes including three WSL campaigns. Workloads used the pre-compiler
+archive. For unit runs include AGENTS.md and Makefile in disposable copies.
+Do not rebuild a test output while a symbol or coverage run uses it.
+
+Next investigate overlap across control-dependent paths with explicit
+resource occupancy, memory hazards and precise exceptions. The new options
+are serial and cannot combine with LoopInitiationInterval. Recheck the
+LF offsets in stryker-control.json after compiler edits. Repeat the three
+timed-out cases separately. Requirement statuses remain partial.
+
+## Historical arithmetic scheduling and qualification — 2026-12-14
 
 Started at clean 2fecac8. Leave CI disabled and Native AOT deferred.
 Use [counted arithmetic](docs/verification/multicycle-2fecac8.md) with the
