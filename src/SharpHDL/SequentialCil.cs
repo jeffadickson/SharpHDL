@@ -19,6 +19,13 @@ namespace SharpHDL
         public IReadOnlyDictionary<int,BigInteger[]> InitialMemories;
         /// <summary>Explicit alias-parameter to canonical-parameter bindings for scheduled RAMs. Chains resolve; cycles reject.</summary>
         public IReadOnlyDictionary<int,int> RamAliases;
+        /// <summary>Scheduled backend only. Capture synchronous RAM loads directly
+        /// in the evaluation stack register, saving one enabled edge per load.
+        /// This changes state encodings and cycle-budget consumption.</summary>
+        public bool DirectRamLoads { get; init; }
+        /// <summary>Scheduled backend only. Add an advance input that gates
+        /// acceptance, instruction execution, timeout accounting and stores.</summary>
+        public bool Stallable { get; init; }
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler

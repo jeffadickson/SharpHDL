@@ -49,7 +49,9 @@ namespace SharpHDL
         /// array dereferences before lowering. Local uint[] aliases track the immutable
         /// RAM bindings; reference tags support equality and truth tests, not pointer arithmetic.
         /// One instruction executes
-        /// per edge; RAM loads add a capture/wait edge. Unsupported constructs are
+        /// per enabled edge. RAM loads add a capture edge unless DirectRamLoads
+        /// is selected. Invalid RAM accesses report fault_il before issuing.
+        /// Unsupported constructs are
         /// rejected with method and IL-offset diagnostics; no legacy fallback occurs.
         /// </summary>
         public static ScheduledCilCompilation BuildScheduledSequential(MethodInfo method,string name,SequentialOptions options=null)
@@ -104,12 +106,13 @@ namespace SharpHDL
             var heights=typedStacks.ToDictionary(p=>p.Key,p=>p.Value.Length);
             int maxStack=heights.Values.Max();
             var b=new ScheduledMachineBuilder(name);var start=b.Input("start",1);
+            var advance=o.Stallable?b.Input("advance",1):null;
             var busy=b.Register("busy_state",1);var done=b.Register("done_state",1);
             var fault=b.Register("fault_state",1);var timeout=b.Register("timeout_state",1);
             // Constant-zero diagnostic outputs cost no registers in unchecked kernels.
             bool hasChecked=list.Any(i=>IsScheduledChecked(i.Name));
             var overflow=hasChecked?b.Register("conversion_overflow_state",1):null;
-            var faultIl=hasChecked?b.Register("fault_il_state",32):null;
+            var faultIl=hasChecked||hasRam?b.Register("fault_il_state",32):null;
             var result=b.Register("result_state",returnType.PortWidth);
             int cw=1;while((1<<cw)<=o.MaxCycles)cw++;
             var cycles=b.Register("cycles",cw);
@@ -129,7 +132,7 @@ namespace SharpHDL
             var stack=Enumerable.Range(0,maxStack).Select(i=>b.Register("stack"+i,32)).ToArray();
             var idle=b.State("idle");var reachable=list.Where(i=>heights.ContainsKey(i.Offset)).ToArray();
             var states=reachable.ToDictionary(i=>i.Offset,i=>b.State("IL_"+i.Offset.ToString("x4")));
-            var waits=reachable.Where(i=>i.Name=="ldelem.u4"||i.Name=="ldelem.i4")
+            var waits=reachable.Where(i=>!o.DirectRamLoads&&(i.Name=="ldelem.u4"||i.Name=="ldelem.i4"))
                 .ToDictionary(i=>i.Offset,i=>b.State("wait_IL_"+i.Offset.ToString("x4")));
             var rejected=b.State("invalid_control");
             string Target(int offset)=>states.ContainsKey(offset)?states[offset].Name:rejected.Name;
@@ -137,7 +140,7 @@ namespace SharpHDL
             ScheduledValue K32(int value)=>b.Constant(32,unchecked((uint)value));
             var zero32=K32(0);
             var rams=ramPlans.GroupBy(r=>r.Tag).Select(g=>g.First()).Select(r=>(Plan:r,Memory:b.Memory(r.Tag==1?"data":"data_arg"+r.Parameter,32,r.Depth,r.Initial))).ToArray();
-            var readData=hasRam?b.Register("ram_read_data",32):null;
+            var readData=hasRam&&!o.DirectRamLoads?b.Register("ram_read_data",32):null;
             var multiplier=b.ArithmeticResource("cil_multiplier",HardwareOperation.Multiply,32);
             var live=cycles.Value.LessThan(b.Constant(cw,o.MaxCycles));var expired=live.Not();
             void Stop(ScheduledState state,ScheduledValue condition,bool failed,bool timedOut=false)
@@ -149,7 +152,8 @@ namespace SharpHDL
             Stop(rejected,one,true);
             var clear=new[]{done,fault,timeout,result,cycles}.Concat(locals).Concat(stack);
             foreach(var register in clear)idle.Assign(register,b.Constant(register.Width,0),start);
-            if(hasChecked){idle.Assign(overflow,zero,start);idle.Assign(faultIl,zero32,start);}
+            if(hasChecked)idle.Assign(overflow,zero,start);
+            if(faultIl!=null)idle.Assign(faultIl,zero32,start);
             // busy is separate because earlier guarded assignments have priority.
             idle.Assign(busy,one,start);
             foreach(var pair in captured)idle.Assign(pair.Register,pair.Input,start);
@@ -199,12 +203,16 @@ namespace SharpHDL
                         var access=reference.Equal(K32(r.Plan.Tag)).And(address.LessThan(K32(r.Plan.Depth)));
                         valid=valid.Or(access);var enabled=live.And(access);
                         if(write)state.Write(r.Memory,address.Resize(r.Plan.AddressWidth),Top(0),enabled);
-                        else state.Read(r.Memory,address.Resize(r.Plan.AddressWidth),readData,enabled);
+                        // Both operands are consumed on this edge. Reusing the
+                        // reference slot preserves the synchronous read boundary.
+                        else state.Read(r.Memory,address.Resize(r.Plan.AddressWidth),o.DirectRamLoads?stack[h-2]:readData,enabled);
                     }
                     // Independent lowerer guard: invalid tags and per-origin bounds
                     // never issue a memory operation or silently produce a value.
-                    Stop(state,live.And(valid.Not()),true);
-                    if(write)state.Transition(next,live.And(valid));
+                    var invalid=live.And(valid.Not());
+                    Stop(state,invalid,true);
+                    state.Assign(faultIl,K32(ins.Offset),invalid);
+                    if(write||o.DirectRamLoads)state.Transition(next,live.And(valid));
                     else
                     {
                         state.Transition(waits[ins.Offset].Name,live.And(valid));
@@ -246,12 +254,13 @@ namespace SharpHDL
             }
             b.Output("busy",busy.Value);b.Output("done",done.Value);b.Output("fault",fault.Value);
             b.Output("timeout",timeout.Value);b.Output("assertion_failed",zero);b.Output("result",result.Value);
-            b.Output("conversion_overflow",hasChecked?overflow.Value:zero);b.Output("fault_il",hasChecked?faultIl.Value:zero32);
-            b.Output("accept",b.InState(idle).And(start));
+            b.Output("conversion_overflow",hasChecked?overflow.Value:zero);b.Output("fault_il",faultIl?.Value??zero32);
+            var accept=b.InState(idle).And(start);
+            b.Output("accept",o.Stallable?accept.And(advance):accept);
             var offsets=states.ToDictionary(p=>p.Value.Name,p=>p.Key);
             foreach(var pair in waits)offsets.Add(pair.Value.Name,pair.Key);
             var encodings=new[]{idle}.Concat(states.Values).Concat(waits.Values).Concat(new[]{rejected}).ToDictionary(s=>s.Name,s=>s.Encoding);
-            return new ScheduledCilCompilation(b.Lower(),method,offsets,encodings,flow);
+            return new ScheduledCilCompilation(o.Stallable?b.Lower(advance):b.Lower(),method,offsets,encodings,flow);
         }
     }
 }
