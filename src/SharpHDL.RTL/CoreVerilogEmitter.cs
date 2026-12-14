@@ -166,7 +166,12 @@ public static class CoreVerilogEmitter
                 case HardwareOperation.ArithmeticShiftRight:
                     rhs="$signed("+A(0)+") >>> "+n.Offset;break;
                 case HardwareOperation.Slice:rhs=A(0)+" >> "+n.Offset;break;
-                case HardwareOperation.Resize:rhs=A(0);break;
+                case HardwareOperation.Resize:
+                    // Spell out low-bit truncation. In particular RAM indices
+                    // are narrowed only after the full-width bounds check.
+                    rhs=byId[n.Operands[0]].Type.Width>n.Type.Width
+                        ? A(0)+Range(n.Type.Width) : A(0);
+                    break;
                 case HardwareOperation.SignExtend:rhs="$signed("+A(0)+")";break;
                 case HardwareOperation.Concat:rhs="{"+A(0)+", "+A(1)+"}";break;
                 case HardwareOperation.Equal:rhs=A(0)+" == "+A(1);break;
