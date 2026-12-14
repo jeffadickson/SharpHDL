@@ -116,6 +116,28 @@ public sealed class ControlScheduleTests
             new() { LoopInitiationInterval = 1, ShareIterativeMultiplier = true }));
     }
 
+    public static uint Mixed(uint x, uint count) =>
+        ((x << (int)count) + (x >> (int)count)) * (uint)((int)x >> (int)count);
+
+    [Fact]
+    public void Shared_shifts_mask_counts_and_preserve_signed_fill()
+    {
+        var slow = Compile(nameof(Mixed), new() { Stallable = true, ControlFlowBlockSize = 8,
+            ShareIterativeMultiplier = true, ShareIterativeShifter = true });
+        var fast = Compile(nameof(Mixed), new() { Stallable = true, ControlFlowBlockSize = 8 });
+        Assert.Equal(3, slow.IterativeShiftSites.Count);
+        Assert.Single(slow.IterativeMultiplySites);
+        foreach (uint count in new uint[] { 0, 1, 7, 15, 30, 31, 32, 33, uint.MaxValue })
+            foreach (uint x in new uint[] { 0x800001f3, 0x7fffffff, uint.MaxValue })
+            {
+                var actual = Run(slow,x,count);
+                Assert.Equal(Mixed(x,count), actual.Value);
+                Assert.Equal(Run(fast,x,count).Edges + 31 + 3*(int)(count&31), actual.Edges);
+            }
+        Assert.Throws<NotSupportedException>(() => Compile(nameof(Mixed),
+            new() { ShareIterativeShifter = true, LoopInitiationInterval = 1 }));
+    }
+
     [Theory]
     [InlineData(0, null)]
     [InlineData(17, null)]

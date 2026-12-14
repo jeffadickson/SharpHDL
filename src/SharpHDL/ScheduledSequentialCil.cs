@@ -26,6 +26,8 @@ namespace SharpHDL
         public CilLoopSchedule? LoopSchedule { get; internal init; }
         /// <summary>Original multiply sites sharing the iterative state, indexed by the saved return selector.</summary>
         public IReadOnlyList<int> IterativeMultiplySites { get; internal init; } = Array.Empty<int>();
+        /// <summary>Original shift offsets indexed by the serial shifter return selector.</summary>
+        public IReadOnlyList<int> IterativeShiftSites { get; internal init; } = Array.Empty<int>();
         /// <summary>Original CIL method; never executed by the compiler.</summary>
         public MethodInfo Method { get; }
         /// <summary>Validated original instruction graph, including canonical reachable cycles.</summary>
@@ -112,6 +114,8 @@ namespace SharpHDL
             var typedStacks=ValidateRefinedScheduledStack(method,list,flow,ramPlans);
             if(o.ControlFlowBlockSize is <1 or >16 || (o.ControlFlowBlockSize!=1 && o.LoopInitiationInterval.HasValue))
                 throw Error(method,0,"ControlFlowBlockSize must be 1–16 and cannot combine grouping with LoopInitiationInterval.");
+            if(o.ShareIterativeShifter && o.LoopInitiationInterval.HasValue)
+                throw Error(method,0,"ShareIterativeShifter cannot serve an overlapping LoopInitiationInterval.");
             if(o.ShareIterativeMultiplier && o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"ShareIterativeMultiplier cannot serve an overlapping LoopInitiationInterval.");
             if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
@@ -203,6 +207,15 @@ namespace SharpHDL
                 }
                 step.Transition(step.Name,live.And(last.Not()));
             }
+            var shifts=reachable.Where(i=>o.ShareIterativeShifter && i.Name is "shl" or "shr" or "shr.un").ToArray();
+            if(shifts.Length!=0)
+            {
+                var step=b.State("shift_step");
+                extraStates.Add(step);
+                Stop(step,expired,true,true);
+                step.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live);
+                BindSerialShifts(b,step,shifts,states,heights,stack,live,Target);
+            }
             var clear=new[]{done,fault,timeout,result,cycles}.Concat(locals).Concat(stack);
             foreach(var register in clear)idle.Assign(register,b.Constant(register.Width,0),start);
             if(hasChecked)idle.Assign(overflow,zero,start);
@@ -219,6 +232,7 @@ namespace SharpHDL
                 var state=states[group[0].Offset];
                 Stop(state,expired,true,true);state.Assign(cycles,cycles.Value.Add(b.Constant(cw,1)),live);
                 if(o.ShareIterativeMultiplier && group[0].Name=="mul")continue;
+                if(o.ShareIterativeShifter && group[0].Name is "shl" or "shr" or "shr.un")continue;
                 // Forward same-edge values symbolically. Registers observe only the
                 // final live definitions, never a priority mux over intermediate writes.
                 var pending=new SortedDictionary<int,ScheduledValue>();
@@ -329,7 +343,8 @@ namespace SharpHDL
                 g=>(IReadOnlyList<int>)Array.AsReadOnly(g.Select(i=>i.Offset).ToArray()));
             return new ScheduledCilCompilation(o.Stallable?b.Lower(advance):b.Lower(),method,offsets,encodings,flow)
                 {GroupedOffsets=new ReadOnlyDictionary<string,IReadOnlyList<int>>(grouped),
-                 IterativeMultiplySites=Array.AsReadOnly(sites.Select(s=>s.Offset).ToArray())};
+                 IterativeMultiplySites=Array.AsReadOnly(sites.Select(s=>s.Offset).ToArray()),
+                 IterativeShiftSites=Array.AsReadOnly(shifts.Select(s=>s.Offset).ToArray())};
         }
 
         // Only chain pure stack operations across single-entry fall-through edges.

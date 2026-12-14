@@ -10,7 +10,9 @@ with `BuildScheduledSequential` and the Release `ControlScheduleTests.Nested`
 kernel. Each enabled edge can combine up to six pure CIL operations. Branches
 select the next group at runtime. RAM and exception boundaries stay serial.
 One shift/add unit serves all unchecked products, charging 32 enabled
-edges per call. Size MaxCycles for the worst path. See
+edges per call. Set `ShareIterativeShifter = true` for a single serial
+shifter for shl, shr and shr.un. Each takes 1 + (count & 31) enabled edges.
+Size MaxCycles for the worst path. See
 [control verification](verification/control-6dbf7cb.md) for emitted RTL.
 Do not combine these options with a counted reduction objective.
 

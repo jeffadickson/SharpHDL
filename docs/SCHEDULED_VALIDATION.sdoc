@@ -14,7 +14,9 @@ per issued group. Report nested natural loops by dominating header and
 merge their latches without assuming all cycles are single-entry.
 Optional shared iterative multiplication shall retire the low 32 bits at
 the issuing stack slot in 32 enabled edges including issue. Watchdog and
-reset shall also apply during execution. Unified resource profiles remain open.
+reset shall also apply during execution. Shared serial shifts shall mask the
+distance to five bits and charge one issue edge plus the masked distance.
+Unified resource profiles remain open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
 

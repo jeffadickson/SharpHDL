@@ -12,3 +12,7 @@ let c = CilCompiler.BuildScheduledSequential(methodInfo,"Nested",opts)
 let d = c.Design
 printfn "%d multiply sites, %d states" c.IterativeMultiplySites.Count c.StateEncodings.Count
 File.WriteAllText(Path.Combine(output,"Nested.v"),CoreVerilogEmitter.Emit(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories,"Nested"))
+let mixed = typeof<ControlScheduleTests>.GetMethod("Mixed")
+let serial = SequentialOptions(Stallable=true,ControlFlowBlockSize=8,ShareIterativeMultiplier=true,ShareIterativeShifter=true)
+let m = CilCompiler.BuildScheduledSequential(mixed,"Mixed",serial).Design
+File.WriteAllText(Path.Combine(output,"Mixed.v"),CoreVerilogEmitter.Emit(m.Graph,m.Inputs,m.Outputs,m.NextState,m.ResetValues,m.Memories,"Mixed"))

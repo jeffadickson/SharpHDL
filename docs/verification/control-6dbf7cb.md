@@ -54,3 +54,15 @@ five complete runs. Yosys 0.33 passed, no multiply cells before synthesis,
 3514 generic cells after. Two multiply sites, 32 control states. RTL SHA256
 ad8b882a6dad1b4e19df9a61f618247cce00030db3709824dc2dbab038dd874d.
 No FPGA timing or area qualification.
+
+## Shared serial shifter
+
+Add FullyQualifiedName~ScheduledShiftTests to the OR filter above. All
+50 passed with no skips (1612/25079 lines, 1697/17000 branches). Mixed
+exercises all three shifts followed by the iterative multiply, including
+zero bypass and sign extension. IterativeShiftSites is in selector order.
+The same F# emitter produces Mixed.v. Substitute Mixed for Nested and
+mixed.sv for nested.sv in the replay commands with a fresh output folder.
+Icarus and Verilator passed 64 consecutive transactions with stalls.
+Yosys passed the same checks with 1638 generic cells. RTL SHA256
+4dd4649975ab864e03ad12ffbef36ee1c1a377ac8446a6e740146e9e745b7595.

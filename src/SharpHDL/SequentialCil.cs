@@ -37,6 +37,8 @@ namespace SharpHDL
         public int ControlFlowBlockSize { get; init; } = 1;
         /// <summary>Share a 32-enabled-edge shift/add datapath across all unchecked scheduled CIL multiplies.</summary>
         public bool ShareIterativeMultiplier { get; init; }
+        /// <summary>Use one serial shifter. Issue costs one edge plus one enabled edge per masked count bit position.</summary>
+        public bool ShareIterativeShifter { get; init; }
         public int MaxInstructions=512;
     }
     public static partial class CilCompiler
@@ -68,6 +70,8 @@ namespace SharpHDL
         public static Module BuildSequential(MethodInfo method,string name,SequentialOptions options=null)
         {
             var o=options??new SequentialOptions();var ps=method.GetParameters();var body=method.GetMethodBody();
+            if(o.ShareIterativeShifter)
+                throw Error(method,0,"ShareIterativeShifter requires BuildScheduledSequential.");
             if(o.ShareIterativeMultiplier)
                 throw Error(method,0,"ShareIterativeMultiplier requires BuildScheduledSequential.");
             if(o.ControlFlowBlockSize!=1)
