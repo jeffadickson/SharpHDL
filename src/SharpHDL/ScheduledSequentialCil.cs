@@ -357,13 +357,16 @@ namespace SharpHDL
                 || op.StartsWith("ldloc",StringComparison.Ordinal);
             var incoming=flow.ReachableOffsets.SelectMany(i=>flow.Successors[i]).CountBy(i=>i).ToDictionary();
             var blocks=new List<Instruction[]>();
-            for(int start=0,end;start<code.Length;start=end)
+            // Visit each instruction exactly once. A cut starts a fresh
+            // budget regardless of its absolute position in the method.
+            int start=0;
+            foreach(int end in Enumerable.Range(1,code.Length))
             {
-                end=start+1;
-                while(end<code.Length && end-start<limit && code[end-1].Next==code[end].Offset
+                if(end<code.Length && end-start<limit && code[end-1].Next==code[end].Offset
                     && Pure(code[end-1].Name) && Pure(code[end].Name) && incoming[code[end].Offset]==1)
-                    end++;
+                    continue;
                 blocks.Add(code[start..end]);
+                start=end;
             }
             return blocks;
         }

@@ -95,6 +95,18 @@ public sealed class ControlScheduleTests
 
     public static uint Products(uint a, uint b) => a*b + (a+1)*(b-1);
 
+#if !DEBUG
+    [Fact]
+    public void Group_budget_restarts_after_the_first_product()
+    {
+        // Release CIL emits ldarg, ldc, add, ldarg, ldc, sub between
+        // the two multiply boundaries. The budget is local to each group.
+        var c = Compile(nameof(Products), new() { ControlFlowBlockSize = 3 });
+        Assert.Equal(new[] { 2, 3, 3 }, c.GroupedOffsets.Values
+            .OrderBy(group => group[0]).Select(group => group.Count));
+    }
+#endif
+
     [Fact]
     public void Shared_multiplier_retires_to_each_stack_slot_and_charges_all_edges()
     {

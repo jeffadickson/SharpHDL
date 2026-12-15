@@ -57,3 +57,26 @@ area and speed are unknown.
 
 - Update.v SHA256 d686b4e916b5ae8674781ccf7228d50b8cc2c0d3d1bbb4272e5202a16ce340f2
 - Serial.v SHA256 0188fdf3f2f286cac7ec8dc7a24579772c1a9f7590daffebebd66a3b28cb7f6a
+
+## Group budget mutation follow-up
+
+The first mutation launch used CRLF and was stopped after spotting offset
+drift. With LF input at 4ce1d95, use the isolated Stryker.NET 5.2.0 procedure
+in control-6dbf7cb.md, limiting stryker-control.json to 27392..27617,
+concurrency 1, additional-timeout 120000 and filter
+FullyQualifiedName~ControlScheduleTests.Switch_join. Of 17 selected
+mutants, 14 killed, one survived, two timed out and zero test errors.
+Report SHA256 2777a5734ed431e7a923f94824f590db9c66f5fff65f3a80b10b63edf73b384e.
+
+The surviving end+start mutation now fails Group_budget_restarts_after_the_first_product
+in an isolated Release copy of e60b294 with that single substitution and
+the new test. Observed [2] instead of [2,3,3]. The two timeouts involved
+the loop predicate and removed increment. Range enumeration now controls
+progress independently of the grouping predicate. Neither timeout counts
+as killed. Updated LF profiles await another Stryker run.
+
+Final focused Linux Release run with ControlScheduleTests included passed
+34/34, zero skips. Coverlet 1348/25135 lines and 1396/17102 branches across
+loaded assemblies. StrictDoc JSON export and trace validation covered
+70 rows, 35 partial, 26 verified bounded, eight historical and one draft.
+No new full-suite, Windows workload or AFL++ qualification.

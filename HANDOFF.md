@@ -1,6 +1,20 @@
 # SharpHDL handoff
 
-## Control flow and Windows qualification — 2026-12-14
+## Guarded loop overlap and shared products — 2026-12-14
+
+Started at 1ac0cca. Keep CI disabled and Native AOT deferred. Read
+[verification and commands](docs/verification/predication-1ac0cca.md).
+The counted scheduler accepts one skip after unconditional RAM reads.
+ShareIterativeMultiplier now combines with LoopInitiationInterval for up
+to two product sites. Grouping and the serial shifter remain separate.
+ControlScheduleTests now checks the exact group budget after a boundary.
+Normalize LF before Stryker. Keep build and coverage directories isolated.
+
+Next rerun the bounded traversal mutation profile, expand guarded memory
+handling without speculative faults, and investigate overlapping nested
+iterations. The previous Windows MCP qualification predates these edits.
+
+## Historical control flow and Windows qualification — 2026-12-14
 
 Started clean at 6dbf7cb. Keep CI off and Native AOT deferred. See
 [scheduled control](docs/verification/control-6dbf7cb.md) for block timing,
