@@ -7,9 +7,9 @@
     "test-case-filter": "FullyQualifiedName~ControlScheduleTests",
     "concurrency": 2,
     "mutate": [
-      "**/ScheduledSequentialCil.cs{14531..14693}",
-      "**/ScheduledSequentialCil.cs{15590..15753}",
-      "**/ScheduledSequentialCil.cs{27392..27617}"
+      "**/ScheduledSequentialCil.cs{14522..14684}",
+      "**/ScheduledSequentialCil.cs{15581..15744}",
+      "**/ScheduledSequentialCil.cs{27383..27608}"
     ]
   }
 }

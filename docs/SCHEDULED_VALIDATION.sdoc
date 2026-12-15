@@ -18,7 +18,9 @@ reset shall also apply during execution. Shared serial shifts shall mask the
 distance to five bits and charge one issue edge plus the masked distance.
 An admitted conditional skip in an overlapping reduction shall suppress
 both the accumulator update and guarded store for that iteration without
-masking earlier bounds faults or cancelling older valid writes. Unified
+masking earlier bounds faults or cancelling older valid writes. Shared
+counted multipliers shall reserve every busy phase modulo the initiation
+interval and recheck capacity when lowering. Unified
 resource profiles remain open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.

@@ -11,3 +11,8 @@ let c = CilCompiler.BuildScheduledSequential(typeof<PredicatedLoopTests>.GetMeth
 let d = c.Design
 printfn "II %d depth %d" c.LoopSchedule.AchievedII c.LoopSchedule.Depth
 File.WriteAllText(Path.Combine(output,"Update.v"),CoreVerilogEmitter.Emit(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories,"Update"))
+let serial = SequentialOptions(MemoryDepth=9,InitialMemory=init,Stallable=true,LoopInitiationInterval=System.Nullable 1,ShareIterativeMultiplier=true)
+let p = CilCompiler.BuildScheduledSequential(typeof<PredicatedLoopTests>.GetMethod("Update"),"Serial",serial)
+let s = p.Design
+printfn "serial II %d depth %d nodes %d" p.LoopSchedule.AchievedII p.LoopSchedule.Depth s.Graph.Nodes.Count
+File.WriteAllText(Path.Combine(output,"Serial.v"),CoreVerilogEmitter.Emit(s.Graph,s.Inputs,s.Outputs,s.NextState,s.ResetValues,s.Memories,"Serial"))

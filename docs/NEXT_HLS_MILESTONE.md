@@ -14,7 +14,8 @@ edges per call. Set `ShareIterativeShifter = true` for a single serial
 shifter for shl, shr and shr.un. Each takes 1 + (count & 31) enabled edges.
 Size MaxCycles for the worst path. See
 [control verification](verification/control-6dbf7cb.md) for emitted RTL.
-Do not combine these options with a counted reduction objective.
+Block grouping and the serial shifter cannot combine with a counted reduction
+objective. The iterative multiplier also supports the counted profile below.
 
 ## Opt-in counted reductions (2026-12-14)
 
@@ -41,7 +42,13 @@ aligned per iteration. A false predicate still consumes its time slot.
 Reads behind a guard are rejected. Multiple exits, nested loops and general
 branch predicates are outside this admission rule.
 
-Set `LoopMultiplyLatency` to 1..8 with the II target. Each multiply has
+For one shared shift/add unit set `ShareIterativeMultiplier = true` with
+the II target and leave LoopMultiplyLatency at 1. Up to two multiply sites
+reserve 32 consecutive phases each. A skipped path still reserves capacity.
+The reported II includes port conflicts, recurrences and all occupied phases.
+Each result is the low 32 bits. See [verification](verification/predication-1ac0cca.md).
+
+For dedicated units set `LoopMultiplyLatency` to 1..8 with the II target. Each multiply has
 its own fully pipelined unit. Stage k handles bits floor(32k/L) through
 floor(32(k+1)/L)-1 of the right operand for latency L. The aligned partial
 products accumulate modulo 2^32. Other operations take one enabled edge.

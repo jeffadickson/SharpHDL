@@ -116,8 +116,8 @@ namespace SharpHDL
                 throw Error(method,0,"ControlFlowBlockSize must be 1–16 and cannot combine grouping with LoopInitiationInterval.");
             if(o.ShareIterativeShifter && o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"ShareIterativeShifter cannot serve an overlapping LoopInitiationInterval.");
-            if(o.ShareIterativeMultiplier && o.LoopInitiationInterval.HasValue)
-                throw Error(method,0,"ShareIterativeMultiplier cannot serve an overlapping LoopInitiationInterval.");
+            if(o.ShareIterativeMultiplier && o.LoopMultiplyLatency!=1)
+                throw Error(method,0,"ShareIterativeMultiplier replaces the dedicated LoopMultiplyLatency profile.");
             if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"LoopMultiplyLatency requires LoopInitiationInterval.");
             if(o.LoopInitiationInterval is int goal)

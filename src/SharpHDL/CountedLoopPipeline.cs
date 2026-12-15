@@ -127,7 +127,8 @@ public static partial class CilCompiler
                 string right = Pop(), left = Pop();
                 if (nodes.Count >= 16) throw Reject();
                 string id = Peek().Name=="stloc.0" ? "sum" : nodes.Count==0 ? "term" : "op_"+nodes.Count;
-                nodes.Add(new(id,op,left,right,op.Name=="mul"?o.LoopMultiplyLatency:1));
+                int latency=op.Name!="mul"?1:o.ShareIterativeMultiplier?32:o.LoopMultiplyLatency;
+                nodes.Add(new(id,op,left,right,latency));
                 stack.Push(id);
             }
         }
@@ -167,12 +168,19 @@ public static partial class CilCompiler
             ["left"]=1, ["right"]=shared && !forward ? 2 : 1, ["acc"]=0, ["iteration"]=0 };
         foreach (var key in literals.Keys) ready.Add(key,0);
         int accRead = int.MaxValue;
+        int multiplierFree=0, productsPerIteration=0;
         foreach (var node in nodes)
         {
             // Issue no arithmetic before cycle one so every value has a
             // matching valid/error token, including constant-only subtrees.
             int at = Math.Max(1,Math.Max(ready[node.Left],ready[node.Right]));
             if (node.Id=="sum" && guard!=null) at=Math.Max(at,ready["guard"]);
+            if(node.Latency==32)
+            {
+                if(++productsPerIteration>2) throw Error(method,node.Op.Offset,"At most two iterative products per counted body.");
+                at=Math.Max(at,multiplierFree);
+                multiplierFree=at+32;
+            }
             if (node.Left=="acc" || node.Right=="acc") accRead=Math.Min(accRead,at);
             ready.Add(node.Id,at+node.Latency);
         }
@@ -184,6 +192,7 @@ public static partial class CilCompiler
         // the old value. The first such read sets the recurrence lower bound.
         int recurrence = commit+1-accRead;
         int bound = Math.Max(recurrence,store!=null || (shared && !forward) ? 2 : 1);
+        bound=Math.Max(bound,32*productsPerIteration);
         if (store!=null && !serialize && writeAt%bound==0) writeAt++;
         int last = store==null ? commit : writeAt;
         var ops = new List<LoopOperation>();
@@ -197,7 +206,8 @@ public static partial class CilCompiler
                 "mul"=>HardwareOperation.Multiply, "sub"=>HardwareOperation.Subtract,
                 "and"=>HardwareOperation.And, "or"=>HardwareOperation.Or, "xor"=>HardwareOperation.Xor,
                 "add"=>HardwareOperation.Add, _=>throw Reject() };
-            ops.Add(new(id,kind,32,ins.Name=="mul"?o.LoopMultiplyLatency:1,resource,inputs));
+            int latency=ins.Name!="mul"?1:o.ShareIterativeMultiplier?32:o.LoopMultiplyLatency;
+            ops.Add(new(id,kind,32,latency,resource,inputs));
             cycles.Add(id,cycle); offsets.Add(id,ins.Offset); caps[resource]=1;
         }
         Place("left",first,0,"data");
@@ -212,7 +222,18 @@ public static partial class CilCompiler
                 .Where(id=>id!="acc" && id!="iteration" && !literals.ContainsKey(id))
                 .Select(id=>forward && id=="right"?"left":id).ToArray();
             if(node.Id=="sum" && guard!=null) inputs=inputs.Append("guard").ToArray();
-            Place(node.Id,node.Op,ready[node.Id]-node.Latency,node.Id+"Unit",inputs);
+            int at=ready[node.Id]-node.Latency;
+            Place(node.Id,node.Op,at,node.Latency==32?"serialProduct":node.Id+"Unit",inputs);
+            // A start reservation alone would falsely allow another product
+            // while the preceding one is still consuming its multiplier bits.
+            if(node.Latency==32)
+                for(int bit=1;bit<32;bit++)
+                {
+                    string phase=node.Id+"_bit_"+bit;
+                    ops.Add(new(phase,HardwareOperation.Add,32,1,"serialProduct",Array.Empty<string>()));
+                    cycles.Add(phase,at+bit);
+                    offsets.Add(phase,node.Op.Offset);
+                }
         }
         if (store != null) Place("write",store,writeAt,"data","sum");
         var deps = nodes.Where(x=>x.Left=="acc" || x.Right=="acc")
@@ -229,7 +250,8 @@ public static partial class CilCompiler
         var report = new CilLoopSchedule(goal,ii,last+1,shared?1:n,
             new ReadOnlyDictionary<string,int>(cycles),new ReadOnlyDictionary<string,int>(offsets),
             ii <= goal ? null : serialize ? "Store-to-load alias requires retirement before reissue."
-                                         : recurrence>goal ? "Accumulator recurrence limits issue." : "Single-port RAM capacity limits issue.");
+                                         : recurrence>goal ? "Accumulator recurrence limits issue."
+                                         : productsPerIteration>0 ? "Shared iterative multiplier occupancy limits issue." : "Single-port RAM capacity limits issue.");
         return LowerCountedLoop(method,name,o,flow,banks,report,first,second,nodes,ready,literals,store,increment);
     }
 
@@ -271,8 +293,11 @@ public static partial class CilCompiler
         var live=age.Value.LessThan(K(o.MaxCycles));
         var empty=count.Value.Equal(zero);
         var retire=valid[^1].Value;
-        var finish=retire.And(final[^1].Value).Or(empty);
-        var failure=retire.And(error[^1].Value.Equal(zero).Not());
+        // Delay taps hold their previous value between visits to the owning
+        // slot. Never retire a held token on a different phase.
+        var retiring=retire.And(b.InState(slots[last%slots.Length]));
+        var finish=retiring.And(final[^1].Value).Or(empty);
+        var failure=retiring.And(error[^1].Value.Equal(zero).Not());
         var stop=finish.Or(live.Not());
         idle.Assign(origin,baseInput,start).Assign(count,countInput,start);
         foreach(var r in new[]{index,age,acc,faultIl}) idle.Assign(r,zero,start);
@@ -314,7 +339,7 @@ public static partial class CilCompiler
             int length = Math.Max(0,through-startAt);
             chains.Add(id,Enumerable.Range(0,length).Select(i=>b.Register(id+"_delay_"+i,32)).ToArray());
         }
-        var stages = nodes.ToDictionary(node=>node.Id,node=>Enumerable.Range(0,node.Latency)
+        var stages = nodes.ToDictionary(node=>node.Id,node=>Enumerable.Range(0,node.Latency==32?1:node.Latency)
             .Select(i=>b.Register(node.Id+"_stage_"+i,32)).ToArray());
         foreach (var node in nodes) sources.Add(node.Id,stages[node.Id][^1].Value);
         ScheduledValue Operand(string id,int at)
@@ -326,9 +351,18 @@ public static partial class CilCompiler
         }
         // Each multiplier stage consumes a disjoint slice of the right
         // operand. Pipeline both inputs alongside the partial product.
-        var products = nodes.Where(node=>node.Latency>1).ToDictionary(node=>node.Id,node=>
+        var products = nodes.Where(node=>node.Latency is >1 and <32).ToDictionary(node=>node.Id,node=>
             Enumerable.Range(1,node.Latency-1).Select(i=>(
                 A:b.Register(node.Id+"_a_"+i,32),B:b.Register(node.Id+"_b_"+i,32))).ToArray());
+        // One physical shift/add datapath. Validate state occupancy again in
+        // the lowerer using the actual bound resource, independent of the planner.
+        bool serial=nodes.Any(node=>node.Latency==32);
+        var unit=serial?b.Resource("serial_product"):null;
+        var lhs=serial?b.Register("mul_lhs",32):null;
+        var rhsBits=serial?b.Register("mul_rhs",32):null;
+        var partial=serial?b.Register("mul_partial",32):null;
+        ScheduledValue Digit(ScheduledValue a,ScheduledValue c)=>ScheduledValue.Select(c.And(one).Equal(one),a,zero);
+        var step=serial?partial!.Value.Add(Digit(lhs!.Value,rhsBits!.Value)):zero;
         int commit=ready["sum"]-1;
         ScheduledValue Active(int cycle)=>ready.ContainsKey("guard")?Operand("guard",cycle).Resize(1):high;
         for(int slot=0;slot<slots.Length;slot++)
@@ -344,12 +378,14 @@ public static partial class CilCompiler
                 .Assign(fault,live.Not().Or(failure),stop)
                 .Assign(faultIl,error[^1].Value,live.And(failure))
                 .Transition("idle",stop).Transition(slots[(slot+1)%slots.Length].Name);
-            for(int i=0;i<last;i++)
+            // A token reaches tap i only on cycle i modulo II. Binding it
+            // once avoids an II-way mux on every delay register.
+            for(int i=slot;i<last;i+=slots.Length)
             {
                 s.Assign(valid[i],i==0?issue:valid[i-1].Value);
                 s.Assign(final[i],i==0?end:final[i-1].Value);
                 s.Assign(error[i],i==0?bad:error[i-1].Value);
-                s.Assign(address[i],i==0?addr:address[i-1].Value);
+                if(store!=null) s.Assign(address[i],i==0?addr:address[i-1].Value);
             }
             if(slot==0)
             {
@@ -360,10 +396,11 @@ public static partial class CilCompiler
             ScheduledValue Enabled(int at)=>valid[at-1].Value.And(error[at-1].Value.Equal(zero)).And(live);
             if(second!=null && plan.Banks==1 && !forward && slot==1)
                 s.Read(rhs,index.Value.Subtract(one).Resize(banks[1].AddressWidth),y,Enabled(1));
-            s.Assign(iteration,index.Value);
+            if(slot==0) s.Assign(iteration,index.Value);
             foreach (var (id,chain) in chains)
                 for (int i=0;i<chain.Length;i++)
-                    s.Assign(chain[i],i==0?sources[id]:chain[i-1].Value);
+                    if(((id=="iteration"?1:ready[id])+i)%slots.Length==slot)
+                        s.Assign(chain[i],i==0?sources[id]:chain[i-1].Value);
             foreach (var node in nodes)
             {
                 int at=plan.Cycles[node.Id];
@@ -371,6 +408,24 @@ public static partial class CilCompiler
                 {
                     int cycle=at+stage;
                     if(slot!=cycle%slots.Length) continue;
+                    if(node.Latency==32)
+                    {
+                        s.Use(unit!);
+                        var left=stage==0?Operand(node.Left,at):lhs!.Value;
+                        var right=stage==0?Operand(node.Right,at):rhsBits!.Value;
+                        s.Assign(lhs!,left.ShiftLeft(1)).Assign(rhsBits!,right.ShiftRight(1));
+                        s.Assign(partial!,stage==0?Digit(left,right):step);
+                        if(stage==31)
+                        {
+                            s.Assign(stages[node.Id][0],step,Enabled(cycle));
+                            if(node.Id=="sum")
+                            {
+                                s.Assign(acc,step,Enabled(commit).And(Active(commit)));
+                                if(store!=null) s.Assign(payload[commit],step);
+                            }
+                        }
+                        continue;
+                    }
                     var a=stage==0?Operand(node.Left,at):products[node.Id][stage-1].A.Value;
                     var c=stage==0?Operand(node.Right,at):products[node.Id][stage-1].B.Value;
                     ScheduledValue next;
@@ -397,7 +452,8 @@ public static partial class CilCompiler
             }
             if(store!=null)
             {
-                for(int i=commit+1;i<last;i++) s.Assign(payload[i],payload[i-1].Value);
+                for(int i=commit+1;i<last;i++)
+                    if(i%slots.Length==slot) s.Assign(payload[i],payload[i-1].Value);
                 if(slot==last%slots.Length)
                     s.Write(ram,address[^1].Value.Resize(banks[0].AddressWidth),
                         payload[^1].Value.Add(K(increment)),Enabled(last).And(Active(last)));

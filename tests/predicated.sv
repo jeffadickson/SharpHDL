@@ -5,7 +5,13 @@ module tb;
   reg [31:0] count,words[0:8],seed=261214;
   wire done,fault;
   wire [31:0] result,fault_il;
+`ifdef SERIAL
+  localparam integer DEPTH=35,II=32;
+  h_Serial dut(clk,rst,start,advance,count,,done,,fault,,,,fault_il,result);
+`else
+  localparam integer DEPTH=8,II=2;
   h_Update dut(clk,rst,start,advance,count,,done,,fault,,,,fault_il,result);
+`endif
   task automatic pulse;
     begin #1;clk=1;#1;clk=0;end
   endtask
@@ -14,14 +20,14 @@ module tb;
     reg [31:0] sum;
     begin
       count=length;advance=1;start=1;pulse();start=0;
-      sum=0;edges=0;limit=length==0?1:8+2*((length>9?10:length)-1);
-      for(t=0;t<250 && done===0 && rst==0;t=t+1) begin
+      sum=0;edges=0;limit=length==0?1:DEPTH+II*((length>9?10:length)-1);
+      for(t=0;t<1200 && done===0 && rst==0;t=t+1) begin
         seed=seed*1664525+1013904223;advance=seed[31];
         rst=edges==reset_at;
         if(advance && !rst) begin
           edges=edges+1;
-          if(edges>=8 && edges%2==0) begin
-            i=(edges-8)/2;
+          if(edges>=DEPTH && (edges-DEPTH)%II==0) begin
+            i=(edges-DEPTH)/II;
             if(i<9 && words[i]>i) begin
               sum=sum+words[i]*17;
               words[i]=sum+1;
@@ -43,7 +49,7 @@ module tb;
     words[0]=0;words[1]=7;words[2]=1;words[3]='1;words[4]=4;
     words[5]=9;words[6]=3;words[7]=32'h80000000;words[8]=1;
     rst=1;pulse();rst=0;
-    for(k=0;k<23;k=k+1) run(9,k);
+    for(k=0;k<DEPTH+15;k=k+1) run(9,k);
     run(0,-1);run(9,-1);run(14,-1);run(9,-1);
     $display("PASS guarded stores");$finish;
   end
