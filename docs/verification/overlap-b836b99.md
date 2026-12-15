@@ -83,3 +83,31 @@ II/depth of 3/7, 1/4 and 1/5 respectively. No target timing claim.
 
 Compiler input SHA256 for CountedLoopPipeline.cs
 7d809ddb8eb4bcbdf7948ba9e79e92196d20bc0644d7475a6c98afa2e6850cff.
+
+## Bounded traversal mutation rerun
+
+Stryker.NET 5.2.0 tested b836b99 with nine ControlScheduleTests in WSL.
+Use the [disposable source workaround](mutation-2fecac8.md) with only
+ScheduledSequentialCil.cs enabled and LF normalized. In the isolated
+tests/SharpHDL.UnitTests/stryker-control.json keep only the third mutate
+entry (27528..27810 on b836b99), additional-timeout 120000 ms,
+concurrency 2 and the existing Release filter. From the unit project
+with the SDK's DOTNET_ROOT and a fresh output path run
+
+```sh
+DOTNET_PROCESSOR_COUNT=2 DOTNET_CLI_USE_MSBUILD_SERVER=0 MSBUILDDISABLENODEREUSE=1 \
+  dotnet-stryker --config-file stryker-control.json --configuration Release --diag --output "$out/mut-retry"
+```
+
+Elapsed 9m13s. 17 killed, zero survived, zero timed out and zero test
+errors. Excluded 11590 disabled, 733 filtered and 52 compile errors.
+The obsolete removed-increment mutant has no equivalent after the
+traversal rewrite. The new validation shifts the same traversal text to
+27754..28036 in 3b090d1. The arithmetic and memory changes were outside
+this run. No new fuzz campaign. StrictDoc export and trace checker passed
+70 rows (35 partial, 26 verified_bounded, 8 historical, 1 draft).
+
+LF input SHA256
+7c603f24cb0c0bd0f73a5355660663b90375eb470a1dd2d2d9a8455a09cc636e.
+Report SHA256
+544e3fad96f9f3b46513bb009fbc976ef3d75c9df4a391d65ce55e58d98cbba8.

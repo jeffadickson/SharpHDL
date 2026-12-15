@@ -1,5 +1,20 @@
 # SharpHDL handoff
 
+## Counted loop extensions and traversal verification — 2026-12-14
+
+From b836b99, see [commands and results](docs/verification/overlap-b836b99.md).
+2338884 gates a single RAM read by a pure index predicate. 57c7398 pipelines
+two rectangular row-major loops. 3b090d1 adds optional per-opcode arithmetic
+sharing. Use Release and the examples in docs/NEXT_HLS_MILESTONE.md.
+The revised traversal killed 17/17 selected mutants on b836b99. The span
+moved with option validation. Use LF for Stryker. CI stays off and Native
+AOT stays deferred.
+
+SCHED-AUTO-001 remains partial. Next qualify the full suite and 19 Windows
+and MCP workloads again. Check shared subtraction and contention with stores
+before broadening to non-contiguous loops or memory-dependent predicates.
+The focused WSL run does not refresh Windows qualification.
+
 ## Guarded loop overlap and shared products — 2026-12-14
 
 Started at 1ac0cca. Keep CI disabled and Native AOT deferred. Read
