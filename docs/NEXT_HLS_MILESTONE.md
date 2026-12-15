@@ -34,7 +34,11 @@ In the expanded loop body, the compiler schedules a graph of up to 16 binary
 operations over the accumulator, induction variable, integer constants,
 loop-local temporaries and RAM words. The first array read precedes the second.
 Fan-out uses register taps at the consuming cycles. A temporary must be
-assigned in the current iteration. Multiple exits, nested loops and general
+assigned in the current iteration. A single conditional branch after all
+reads may skip the update and optional store, targeting the induction
+increment. See PredicatedLoopTests.Update. The comparison and data are
+aligned per iteration. A false predicate still consumes its time slot.
+Reads behind a guard are rejected. Multiple exits, nested loops and general
 branch predicates are outside this admission rule.
 
 Set `LoopMultiplyLatency` to 1..8 with the II target. Each multiply has

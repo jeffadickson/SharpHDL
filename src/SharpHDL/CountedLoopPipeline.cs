@@ -65,13 +65,27 @@ public static partial class CilCompiler
         var temps = new Dictionary<int,string>();
         var nodes = new List<LoopExpression>();
         var literals = new Dictionary<string,uint>();
-        Instruction? first = null, second = null;
+        Instruction? first = null, second = null, guard = null;
         string[] binary = ["add","sub","mul","and","or","xor"];
         string Pop() => stack.Count > 0 ? stack.Pop() : throw Reject();
         while (Peek().Name != "stloc.0")
         {
             var ins = Peek();
-            if (ins.Name == "ldarg.0")
+            if (Conditional(ins.Name))
+            {
+                // A forward skip may bypass pure arithmetic and the same-index
+                // store, never an access that could raise a new bounds fault.
+                if (guard!=null || first==null || (n==2 && second==null) || nodes.Count>=16)
+                    throw Reject();
+                guard=Take(ins.Name);
+                bool unary=ins.Name.StartsWith("brtrue",StringComparison.Ordinal)
+                    || ins.Name.StartsWith("brfalse",StringComparison.Ordinal);
+                string right=unary?"guard_zero":Pop();
+                if(unary) literals.Add(right,0);
+                nodes.Add(new("guard",guard,Pop(),right,1));
+                if(stack.Count!=0) throw Reject();
+            }
+            else if (ins.Name == "ldarg.0")
             {
                 if (first != null) throw Reject();
                 Take("ldarg.0");
@@ -134,6 +148,7 @@ public static partial class CilCompiler
             }
             store = Take("stelem.i4");
         }
+        if (guard!=null && (int)guard.Operand!=Peek().Offset) throw Reject();
         Take("ldloc.1"); Take("ldc.i4.1"); Take("add"); Take("stloc.1");
         if ((int)jump.Operand != Peek().Offset) throw Reject();
         Take("ldloc.1"); Take("ldarg."+(hasOrigin ? n+1 : n));
@@ -157,6 +172,7 @@ public static partial class CilCompiler
             // Issue no arithmetic before cycle one so every value has a
             // matching valid/error token, including constant-only subtrees.
             int at = Math.Max(1,Math.Max(ready[node.Left],ready[node.Right]));
+            if (node.Id=="sum" && guard!=null) at=Math.Max(at,ready["guard"]);
             if (node.Left=="acc" || node.Right=="acc") accRead=Math.Min(accRead,at);
             ready.Add(node.Id,at+node.Latency);
         }
@@ -176,7 +192,7 @@ public static partial class CilCompiler
         var caps = new Dictionary<string,int>(StringComparer.Ordinal);
         void Place(string id, Instruction ins, int cycle, string resource, params string[] inputs)
         {
-            var kind = ins.Name switch {
+            var kind = id=="guard" ? HardwareOperation.Select : ins.Name switch {
                 "ldelem.u4"=>HardwareOperation.MemoryRead, "stelem.i4"=>HardwareOperation.MemoryWrite,
                 "mul"=>HardwareOperation.Multiply, "sub"=>HardwareOperation.Subtract,
                 "and"=>HardwareOperation.And, "or"=>HardwareOperation.Or, "xor"=>HardwareOperation.Xor,
@@ -195,6 +211,7 @@ public static partial class CilCompiler
             string[] inputs = new[]{node.Left,node.Right}
                 .Where(id=>id!="acc" && id!="iteration" && !literals.ContainsKey(id))
                 .Select(id=>forward && id=="right"?"left":id).ToArray();
+            if(node.Id=="sum" && guard!=null) inputs=inputs.Append("guard").ToArray();
             Place(node.Id,node.Op,ready[node.Id]-node.Latency,node.Id+"Unit",inputs);
         }
         if (store != null) Place("write",store,writeAt,"data","sum");
@@ -261,9 +278,26 @@ public static partial class CilCompiler
         foreach(var r in new[]{index,age,acc,faultIl}) idle.Assign(r,zero,start);
         foreach(var r in valid.Concat(new[]{done,fault,timeout})) idle.Assign(r,low,start);
         idle.Transition(slots[0].Name,start);
+        // The taken edge jumps over the update. Encode fall-through as a
+        // word so it uses the same latency alignment as the data operands.
+        ScheduledValue FallThrough(string op,ScheduledValue a,ScheduledValue c)
+        {
+            if(op.EndsWith(".s",StringComparison.Ordinal)) op=op[..^2];
+            bool unsigned=op.EndsWith(".un",StringComparison.Ordinal);
+            if(unsigned) op=op[..^3];
+            ScheduledValue Less(ScheduledValue x,ScheduledValue y)=>unsigned?x.LessThan(y):x.SignedLessThan(y);
+            return (op switch {
+                "brtrue" or "bne"=>a.Equal(c), "brfalse" or "beq"=>a.Equal(c).Not(),
+                "blt"=>Less(a,c).Not(), "bge"=>Less(a,c),
+                "bgt"=>Less(c,a).Not(), "ble"=>Less(c,a),
+                _=>throw new InvalidOperationException("Unexpected counted-loop branch.")
+            }).Resize(32);
+        }
         ScheduledValue Apply(Instruction op,ScheduledValue a,ScheduledValue c)=>op.Name switch {
             "add"=>a.Add(c),"sub"=>a.Subtract(c),"mul"=>a.Multiply(c),
-            "and"=>a.And(c),"or"=>a.Or(c),"xor"=>a.Xor(c),_=>throw Error(method,op.Offset,"Unsupported operator.") };
+            "and"=>a.And(c),"or"=>a.Or(c),"xor"=>a.Xor(c),
+            _ when Conditional(op.Name)=>FallThrough(op.Name,a,c),
+            _=>throw Error(method,op.Offset,"Unsupported operator.") };
         // Cache register chains by producer. A fan-out to consumers at
         // different depths taps the same delay line at different stages.
         var sources = new Dictionary<string,ScheduledValue> {
@@ -276,6 +310,7 @@ public static partial class CilCompiler
             int startAt = id=="iteration" ? 1 : ready[id];
             int through = nodes.Where(node=>node.Left==id || node.Right==id)
                 .Select(node=>plan.Cycles[node.Id]).DefaultIfEmpty(startAt).Max();
+            if(id=="guard") through=last;
             int length = Math.Max(0,through-startAt);
             chains.Add(id,Enumerable.Range(0,length).Select(i=>b.Register(id+"_delay_"+i,32)).ToArray());
         }
@@ -295,6 +330,7 @@ public static partial class CilCompiler
             Enumerable.Range(1,node.Latency-1).Select(i=>(
                 A:b.Register(node.Id+"_a_"+i,32),B:b.Register(node.Id+"_b_"+i,32))).ToArray());
         int commit=ready["sum"]-1;
+        ScheduledValue Active(int cycle)=>ready.ContainsKey("guard")?Operand("guard",cycle).Resize(1):high;
         for(int slot=0;slot<slots.Length;slot++)
         {
             var s=slots[slot];
@@ -354,7 +390,7 @@ public static partial class CilCompiler
                     s.Assign(stages[node.Id][stage],next,Enabled(cycle));
                     if(node.Id=="sum" && cycle==commit)
                     {
-                        s.Assign(acc,next,Enabled(commit));
+                        s.Assign(acc,next,Enabled(commit).And(Active(commit)));
                         if(store!=null) s.Assign(payload[commit],next);
                     }
                 }
@@ -364,7 +400,7 @@ public static partial class CilCompiler
                 for(int i=commit+1;i<last;i++) s.Assign(payload[i],payload[i-1].Value);
                 if(slot==last%slots.Length)
                     s.Write(ram,address[^1].Value.Resize(banks[0].AddressWidth),
-                        payload[^1].Value.Add(K(increment)),Enabled(last));
+                        payload[^1].Value.Add(K(increment)),Enabled(last).And(Active(last)));
             }
         }
         b.Output("accept",b.InState(idle).And(start).And(advance));
