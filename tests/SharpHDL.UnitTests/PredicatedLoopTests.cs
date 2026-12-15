@@ -30,7 +30,7 @@ public sealed class PredicatedLoopTests
         return sum;
     }
 
-    public static uint UnsafeRead(uint[] data,uint count)
+    public static uint OddRead(uint[] data,uint count)
     {
         uint sum=0;
         for(uint i=0;i<count;i++)
@@ -94,10 +94,42 @@ public sealed class PredicatedLoopTests
     }
 
     [Fact]
-    public void Reject_a_load_bypassed_by_the_predicate()
+    public void Skipped_out_of_range_reads_neither_fault_nor_change_the_sum()
     {
-        Assert.Throws<NotSupportedException>(()=>Compile(nameof(UnsafeRead),[1,2],1));
+        uint[] data=[7,13,19,23];
+        var c=Compile(nameof(OddRead),data,1);
+        var plan=c.LoopSchedule!;
+        Assert.Equal(1,plan.AchievedII);
+        var d=c.Design;
+        var m=new HardwareGraphMachine(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories);
+        m.Reset();
+        for(uint count=0;count<=7;count++)
+        {
+            m.SetInput("arg1",count);m.SetInput("start",1);m.SetInput("advance",1);m.Tick();m.SetInput("start",0);
+            int edges=0;
+            for(int t=0;t<90 && m.ReadOutput("done")==0;t++)
+            {
+                int advance=t%3==1?0:1;
+                m.SetInput("advance",advance);m.Tick();edges+=advance;
+            }
+            Assert.Equal(1,(int)m.ReadOutput("done"));
+            Assert.Equal(plan.ExecutionEdges(Math.Min(count,6u)),edges);
+            Assert.Equal(count>=6?1:0,(int)m.ReadOutput("fault"));
+            Assert.Equal(count>=6?plan.IlOffsets["left"]:0,(int)m.ReadOutput("fault_il"));
+            Assert.Equal(count>=6?0u:OddRead(data,count),(uint)m.ReadOutput("result"));
+        }
     }
+
+    public static uint RecurringGuard(uint[] data,uint count)
+    {
+        uint sum=0;
+        for(uint i=0;i<count;i++) if(sum<i) sum+=data[i];
+        return sum;
+    }
+
+    [Fact]
+    public void Cannot_speculate_a_loop_carried_read_guard() =>
+        Assert.Throws<NotSupportedException>(()=>Compile(nameof(RecurringGuard),[1,2],1));
 
     static ScheduledCilCompilation Compile(string name,uint[] words,int latency) =>
         CilCompiler.BuildScheduledSequential(typeof(PredicatedLoopTests).GetMethod(name)!,name,new()

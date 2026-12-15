@@ -39,7 +39,10 @@ assigned in the current iteration. A single conditional branch after all
 reads may skip the update and optional store, targeting the induction
 increment. See PredicatedLoopTests.Update. The comparison and data are
 aligned per iteration. A false predicate still consumes its time slot.
-Reads behind a guard are rejected. Multiple exits, nested loops and general
+For one RAM, a guard before the load can use the index, constants and
+unchecked add/subtract or bitwise operations. It gates the physical read
+and bounds check. See PredicatedLoopTests.OddRead. Accumulator-dependent
+and multiply-dependent early guards are rejected. Multiple exits, nested loops and general
 branch predicates are outside this admission rule.
 
 For one shared shift/add unit set `ShareIterativeMultiplier = true` with

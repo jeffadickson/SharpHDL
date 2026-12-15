@@ -73,9 +73,10 @@ public static partial class CilCompiler
             var ins = Peek();
             if (Conditional(ins.Name))
             {
-                // A forward skip may bypass pure arithmetic and the same-index
-                // store, never an access that could raise a new bounds fault.
-                if (guard!=null || first==null || (n==2 && second==null) || nodes.Count>=16)
+                // An early predicate must be evaluable before the first RAM
+                // request. No outstanding data, recurrence or multiplier may
+                // participate in the address-enable path.
+                if (guard!=null || (n==2 && second==null) || nodes.Count>=16)
                     throw Reject();
                 guard=Take(ins.Name);
                 bool unary=ins.Name.StartsWith("brtrue",StringComparison.Ordinal)
@@ -83,6 +84,8 @@ public static partial class CilCompiler
                 string right=unary?"guard_zero":Pop();
                 if(unary) literals.Add(right,0);
                 nodes.Add(new("guard",guard,Pop(),right,1));
+                if(first==null && nodes.Any(x=>x.Left=="acc" || x.Right=="acc" || x.Op.Name=="mul"))
+                    throw Reject();
                 if(stack.Count!=0) throw Reject();
             }
             else if (ins.Name == "ldarg.0")
@@ -287,7 +290,20 @@ public static partial class CilCompiler
         var error=Pipe("error_",32); var address=Pipe("address_",32);
         var payload=Pipe("payload_",32);
         var addr=origin.Value.Add(index.Value);
+        var readEnable=high;
+        var predicate=nodes.FindIndex(node=>node.Id=="guard" && node.Op.Offset<first.Offset);
+        if(predicate>=0)
+        {
+            // Derive issue and retirement decisions from the same pure DAG.
+            // Retirement still uses the pipelined version aligned to its token.
+            var values=new Dictionary<string,ScheduledValue>{{"iteration",index.Value}};
+            foreach(var (id,value) in literals) values.Add(id,b.Constant(32,value));
+            foreach(var node in nodes.Take(predicate+1))
+                values.Add(node.Id,Apply(node.Op,values[node.Left],values[node.Right]));
+            readEnable=values["guard"].Resize(1);
+        }
         var bad=ScheduledValue.Select(addr.LessThan(K(banks[0].Depth)),zero,K(first.Offset));
+        if(predicate>=0) bad=ScheduledValue.Select(readEnable,bad,zero);
         if (second!=null) bad=ScheduledValue.Select(bad.Equal(zero).And(index.Value.LessThan(K(banks[1].Depth)).Not()),K(second.Offset),bad);
         var ok=bad.Equal(zero);
         var live=age.Value.LessThan(K(o.MaxCycles));
@@ -389,7 +405,7 @@ public static partial class CilCompiler
             }
             if(slot==0)
             {
-                s.Read(ram,addr.Resize(banks[0].AddressWidth),x,issue.And(ok).And(live));
+                s.Read(ram,addr.Resize(banks[0].AddressWidth),x,issue.And(ok).And(live).And(readEnable));
                 if(second!=null && plan.Banks==2)
                     s.Read(rhs,index.Value.Resize(banks[1].AddressWidth),y,issue.And(ok).And(live));
             }
