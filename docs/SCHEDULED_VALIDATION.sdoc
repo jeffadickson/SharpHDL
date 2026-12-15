@@ -24,7 +24,10 @@ masking earlier bounds faults or cancelling older valid writes. An admitted
 pre-read predicate shall suppress the skipped RAM request and bounds fault,
 while an active invalid address shall report the original load offset. Shared
 counted multipliers shall reserve every busy phase modulo the initiation
-interval and recheck capacity when lowering. Unified
+interval and recheck capacity when lowering. Rectangular row-major
+reductions shall carry the accumulator across row boundaries without
+draining and shall detect either zero dimension without wrapping a
+32-bit trip-count product. Unified
 resource profiles remain open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.

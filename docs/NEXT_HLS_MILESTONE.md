@@ -42,7 +42,15 @@ aligned per iteration. A false predicate still consumes its time slot.
 For one RAM, a guard before the load can use the index, constants and
 unchecked add/subtract or bitwise operations. It gates the physical read
 and bounds check. See PredicatedLoopTests.OddRead. Accumulator-dependent
-and multiply-dependent early guards are rejected. Multiple exits, nested loops and general
+and multiply-dependent early guards are rejected.
+
+For `PredicatedLoopTests.Matrix`, two uint loops over rows and columns
+use data[row*columns+col] in a single bank. The scheduler validates both
+backedges and increments and issues contiguous elements across row boundaries.
+The input dimensions are captured at start. IsRectangular identifies this
+profile. Pass the number of elements to ExecutionEdges, including the first
+faulting access if present. Non-contiguous strides, row-dependent bounds,
+multiple exits, deeper nests and general
 branch predicates are outside this admission rule.
 
 For one shared shift/add unit set `ShareIterativeMultiplier = true` with

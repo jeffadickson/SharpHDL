@@ -39,6 +39,57 @@ public sealed class PredicatedLoopTests
     }
 
 #if !DEBUG
+    public static uint Matrix(uint[] data,uint rows,uint columns)
+    {
+        uint sum=0;
+        for(uint row=0;row<rows;row++)
+            for(uint col=0;col<columns;col++)
+                sum+=data[row*columns+col]*17;
+        return sum;
+    }
+
+    public static uint WrongStride(uint[] data,uint rows,uint columns)
+    {
+        uint sum=0;
+        for(uint row=0;row<rows;row++)
+            for(uint col=0;col<columns;col++)
+                sum+=data[row*rows+col];
+        return sum;
+    }
+
+    [Fact]
+    public void Row_boundaries_do_not_drain_the_pipeline()
+    {
+        uint[] data=[1,7,uint.MaxValue,4,9,8];
+        var c=Compile(nameof(Matrix),data,3);
+        var plan=c.LoopSchedule!;
+        Assert.True(plan.IsRectangular);
+        Assert.Equal(1,plan.AchievedII);
+        Assert.Equal(2,c.ControlFlow.NaturalLoops.Count);
+        var d=c.Design;
+        var m=new HardwareGraphMachine(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories);
+        m.Reset();
+        var rng=new Random(121421);
+        foreach(var (rows,cols) in new (uint,uint)[]{(0,3),(uint.MaxValue,0),(2,3),(3,2),(6,1),(2,4),(65536,65536),(1,1)})
+        {
+            m.SetInput("arg1",rows);m.SetInput("arg2",cols);m.SetInput("start",1);m.SetInput("advance",1);m.Tick();
+            m.SetInput("arg1",0);m.SetInput("arg2",0);m.SetInput("start",0);
+            int edges=0;
+            for(int t=0;t<200 && m.ReadOutput("done")==0;t++)
+            {
+                int enable=rng.Next(2);
+                m.SetInput("advance",enable);m.Tick();edges+=enable;
+            }
+            ulong length=(ulong)rows*cols;
+            Assert.Equal(1,(int)m.ReadOutput("done"));
+            Assert.Equal(plan.ExecutionEdges((uint)Math.Min(length,7UL)),edges);
+            Assert.Equal(length>6?1:0,(int)m.ReadOutput("fault"));
+            Assert.Equal(length>6?plan.IlOffsets["left"]:0,(int)m.ReadOutput("fault_il"));
+            Assert.Equal(length>6 || length==0?0u:Matrix(data,rows,cols),(uint)m.ReadOutput("result"));
+        }
+        Assert.Throws<NotSupportedException>(()=>Compile(nameof(WrongStride),data,1));
+    }
+
     public static uint TwoProducts(uint[] data,uint count)
     {
         uint sum=0;

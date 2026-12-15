@@ -7,9 +7,9 @@
     "test-case-filter": "FullyQualifiedName~LoopPipelineTests",
     "concurrency": 2,
     "mutate": [
-      "**/CountedLoopPipeline.cs{3002..3133}",
-      "**/CountedLoopPipeline.cs{9665..9864}",
-      "**/CountedLoopPipeline.cs{25560..25867}"
+      "**/CountedLoopPipeline.cs{3804..3935}",
+      "**/CountedLoopPipeline.cs{10869..11068}",
+      "**/CountedLoopPipeline.cs{27870..28177}"
     ]
   }
 }

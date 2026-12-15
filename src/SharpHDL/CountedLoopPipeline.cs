@@ -17,6 +17,8 @@ public sealed record CilLoopSchedule(int RequestedII, int AchievedII, int Depth,
 {
     /// <summary>Includes one execution edge for an empty invocation.</summary>
     public long ExecutionEdges(uint count) => count == 0 ? 1 : Depth + (count - 1L) * AchievedII;
+    /// <summary>True when count denotes flattened elements and arg1/arg2 supply rows and columns.</summary>
+    public bool IsRectangular { get; internal init; }
 }
 
 public static partial class CilCompiler
@@ -49,13 +51,29 @@ public static partial class CilCompiler
         Take("ldc.i4.0"); Take("stloc.0"); Take("ldc.i4.0"); Take("stloc.1");
         var jump = Take("br","br.s");
         int header = Peek().Offset;
+        bool matrix=n==1 && hasOrigin && locals.Count==3 && Peek().Name=="ldc.i4.0";
+        Instruction? innerJump=null;
+        int innerHeader=0;
+        if(matrix)
+        {
+            Take("ldc.i4.0");Take("stloc.2");
+            innerJump=Take("br","br.s");
+            innerHeader=Peek().Offset;
+        }
         void Index()
         {
+            if(matrix)
+            {
+                // Only contiguous row-major addresses can use the linear
+                // issue counter without a general affine dependence proof.
+                Take("ldloc.1");Take("ldarg.2");Take("mul");Take("ldloc.2");Take("add");
+                return;
+            }
             if (hasOrigin) Take("ldarg."+n);
             Take("ldloc.1");
             if (hasOrigin) Take("add");
         }
-        bool cached = hasOrigin && Peek().Name == "ldarg."+n;
+        bool cached = !matrix && hasOrigin && Peek().Name == "ldarg."+n;
         if (cached) { Index(); Take("stloc.2"); }
         // Translate stack values to SSA names. A temporary can feed several
         // consumers, each of which must see the same iteration's value.
@@ -104,12 +122,13 @@ public static partial class CilCompiler
             }
             else if (ins.Name is "ldloc.0" or "ldloc.1")
             {
+                if(matrix && ins.Name=="ldloc.1") throw Reject();
                 stack.Push(Take(ins.Name).Name == "ldloc.0" ? "acc" : "iteration");
             }
             else if (ins.Name is "ldloc.2" or "ldloc.3" or "stloc.2" or "stloc.3")
             {
                 int local = ins.Name[^1]-'0';
-                if (cached && local == 2) throw Reject();
+                if (matrix || (cached && local == 2)) throw Reject();
                 Take(ins.Name);
                 if (ins.Name[0]=='s') temps[local]=Pop();
                 else stack.Push(temps.TryGetValue(local,out var value) ? value : throw Reject());
@@ -153,9 +172,16 @@ public static partial class CilCompiler
             store = Take("stelem.i4");
         }
         if (guard!=null && (int)guard.Operand!=Peek().Offset) throw Reject();
+        if(matrix)
+        {
+            Take("ldloc.2");Take("ldc.i4.1");Take("add");Take("stloc.2");
+            if((int)innerJump!.Operand!=Peek().Offset) throw Reject();
+            Take("ldloc.2");Take("ldarg.2");
+            if((int)Take("blt.un","blt.un.s").Operand!=innerHeader) throw Reject();
+        }
         Take("ldloc.1"); Take("ldc.i4.1"); Take("add"); Take("stloc.1");
         if ((int)jump.Operand != Peek().Offset) throw Reject();
-        Take("ldloc.1"); Take("ldarg."+(hasOrigin ? n+1 : n));
+        Take("ldloc.1"); Take("ldarg."+(hasOrigin && !matrix ? n+1 : n));
         if ((int)Take("blt.un","blt.un.s").Operand != header) throw Reject();
         Take("ldloc.0"); Take("ret");
         if (pos != code.Count) throw Reject();
@@ -255,7 +281,7 @@ public static partial class CilCompiler
             ii <= goal ? null : serialize ? "Store-to-load alias requires retirement before reissue."
                                          : recurrence>goal ? "Accumulator recurrence limits issue."
                                          : productsPerIteration>0 ? "Shared iterative multiplier occupancy limits issue." : "Single-port RAM capacity limits issue.");
-        return LowerCountedLoop(method,name,o,flow,banks,report,first,second,nodes,ready,literals,store,increment);
+        return LowerCountedLoop(method,name,o,flow,banks,report with { IsRectangular=matrix },first,second,nodes,ready,literals,store,increment);
     }
 
     private static ScheduledCilCompilation LowerCountedLoop(MethodInfo method,string name,SequentialOptions o,
@@ -289,7 +315,14 @@ public static partial class CilCompiler
         var valid=Pipe("valid_",1); var final=Pipe("final_",1);
         var error=Pipe("error_",32); var address=Pipe("address_",32);
         var payload=Pipe("payload_",32);
-        var addr=origin.Value.Add(index.Value);
+        var addr=plan.IsRectangular?index.Value:origin.Value.Add(index.Value);
+        // In matrix mode origin holds rows and count holds columns. Compare
+        // each dimension independently. A product of 2^32 is not empty.
+        var row=plan.IsRectangular?b.Register("row",32):null;
+        var column=plan.IsRectangular?b.Register("column",32):null;
+        var rowEnd=plan.IsRectangular?column!.Value.Add(one).Equal(count.Value):low;
+        var exhausted=plan.IsRectangular?row!.Value.Equal(origin.Value):index.Value.Equal(count.Value);
+        var lastElement=plan.IsRectangular?rowEnd.And(row!.Value.Add(one).Equal(origin.Value)):index.Value.Add(one).Equal(count.Value);
         var readEnable=high;
         var predicate=nodes.FindIndex(node=>node.Id=="guard" && node.Op.Offset<first.Offset);
         if(predicate>=0)
@@ -308,6 +341,11 @@ public static partial class CilCompiler
         var ok=bad.Equal(zero);
         var live=age.Value.LessThan(K(o.MaxCycles));
         var empty=count.Value.Equal(zero);
+        if(plan.IsRectangular)
+        {
+            empty=empty.Or(origin.Value.Equal(zero));
+            idle.Assign(row!,zero,start).Assign(column!,zero,start);
+        }
         var retire=valid[^1].Value;
         // Delay taps hold their previous value between visits to the owning
         // slot. Never retire a held token on a different phase.
@@ -384,8 +422,13 @@ public static partial class CilCompiler
         for(int slot=0;slot<slots.Length;slot++)
         {
             var s=slots[slot];
-            var issue=slot==0?index.Value.LessThan(count.Value):low;
-            var end=index.Value.Add(one).Equal(count.Value).Or(ok.Not());
+            var issue=slot==0?exhausted.Not().And(empty.Not()):low;
+            var end=lastElement.Or(ok.Not());
+            if(plan.IsRectangular && slot==0)
+            {
+                s.Assign(column!,ScheduledValue.Select(rowEnd,zero,column!.Value.Add(one)),issue);
+                s.Assign(row!,ScheduledValue.Select(ok,row!.Value.Add(one),origin.Value),issue.And(rowEnd.Or(ok.Not())));
+            }
             // On a bad index inject a fault token, stop fetching and drain
             // older writes. Invalid tokens never modify the accumulator or RAM.
             s.Assign(index,ScheduledValue.Select(ok,index.Value.Add(one),count.Value),issue);
