@@ -319,7 +319,12 @@ public sealed class ExternalHdlToolchainTests
                 workDir,
                 Path.Combine(workDir, "ev-iv"),
                 TimeSpan.FromSeconds(30));
-            Assert.Equal(ToolRunStatus.Success, comp.Status);
+            // Capture the compiler diagnostic before the fixture removes its scratch directory.
+            if (comp.Status != ToolRunStatus.Success)
+            {
+                string stderr = Path.Combine(workDir, "ev-iv", "stderr.bin");
+                Assert.Fail($"{comp.Status} {comp.Error} {(File.Exists(stderr) ? await File.ReadAllTextAsync(stderr) : "")}");
+            }
 
             var simRun = await HdlToolRunner.RunAsync(
                 vvp,

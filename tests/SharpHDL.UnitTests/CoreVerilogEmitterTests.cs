@@ -14,6 +14,25 @@ namespace SharpHDL.UnitTests;
 public sealed class CoreVerilogEmitterTests
 {
     [Fact]
+    public void Input_and_state_aliases_precede_their_first_use()
+    {
+        var b=new ScheduledMachineBuilder("AliasOrder");
+        var word=b.Input("word",16);
+        var acc=b.Register("acc",16);
+        b.State("idle").Assign(acc,acc.Value.Add(word)).Transition("idle");
+        b.Output("low",acc.Value.Resize(8));
+        var d=b.Lower();
+        var rtl=CoreVerilogEmitter.Emit(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories,"AliasOrder");
+        foreach(var name in new[]{"word","acc"})
+        {
+            var alias="n_"+d.Inputs[name];
+            var first=System.Text.RegularExpressions.Regex.Match(rtl,@"\b"+alias+@"\b");
+            Assert.True(first.Success);
+            Assert.StartsWith(alias+" = s_"+name+";",rtl[first.Index..]);
+        }
+    }
+
+    [Fact]
     public void Narrow_multiplier_digit_is_explicitly_zero_extended()
     {
         var b=new ScheduledMachineBuilder("Digit");

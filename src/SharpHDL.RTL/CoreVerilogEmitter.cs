@@ -141,6 +141,12 @@ public static class CoreVerilogEmitter
                     Literal(port.Width,port.Initial[i])+";");
             sb.AppendLine("end");
         }
+        // Input aliases include the pre-edge state. Declare their full widths
+        // before any select or signed cast uses them, just as the topological
+        // graph order guarantees for intermediate results.
+        foreach(var (name,id) in inputs)
+            sb.AppendLine("wire "+Range(byId[id].Type.Width)+" "+Node(id)+
+                " = "+Port(name)+";");
         foreach(var n in graph.Nodes)
         {
             if(n.Operation==HardwareOperation.Input)continue;
@@ -215,9 +221,6 @@ public static class CoreVerilogEmitter
             sb.AppendLine("wire "+Range(n.Type.Width)+" "+Node(n.Id)+";");
             sb.AppendLine("assign "+Node(n.Id)+" = "+rhs+";");
         }
-        foreach(var (name,id) in inputs)
-            sb.AppendLine("wire "+Range(byId[id].Type.Width)+" "+Node(id)+
-                " = "+Port(name)+";");
         foreach(var (name,id) in outputs)
             sb.AppendLine("assign "+Port(name)+" = "+Node(id)+";");
         foreach(var (name,port) in memories)

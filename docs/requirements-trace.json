@@ -185,10 +185,19 @@
       "uid": "SCHED-PARITY-001",
       "status": "partial",
       "implementation": [
+        "src/SharpHDL.RTL/CoreVerilogEmitter.cs",
         "tools/SharpHDL.AxiFirRtlDemo/ScheduledSuiteReplay.cs",
         "tools/SharpHDL.AxiFirRtlDemo/CoreReplay.cs"
       ],
       "tests": [
+        {
+          "file": "tests/SharpHDL.UnitTests/CoreVerilogEmitterTests.cs",
+          "method": "Input_and_state_aliases_precede_their_first_use"
+        },
+        {
+          "file": "tests/SharpHDL.ExternalHdlTests/ExternalHdlToolchainTests.cs",
+          "method": "RtlToCoreGraphBridge_CoreVerilog_and_MultiDomainVerilog_match_in_iverilog_and_yosys"
+        },
         {
           "file": "tests/SharpHDL.UnitTests/ScheduledResetTests.cs",
           "method": "Reset_at_each_table_phase_retains_exact_commits"
@@ -199,7 +208,8 @@
         }
       ],
       "evidence": [
-        "docs/verification/loop-followup-521b20e.md"
+        "docs/verification/loop-followup-521b20e.md",
+        "docs/verification/qualification-1dc84bb.md"
       ],
       "limitations": "Managed phase checks alone cannot qualify HDL parity."
     },

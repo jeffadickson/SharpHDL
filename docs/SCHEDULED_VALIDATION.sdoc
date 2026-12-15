@@ -231,7 +231,9 @@ TITLE: Reset phase and independent HDL parity
 STATEMENT: >>>
 Directed tests shall reset at every table control phase and distinguish suppressed
 writes from already committed updates. Independently scheduled machines shall not
-share runtime state. Compact vector replays shall check table and stateful CIL
+share runtime state. Core Verilog shall declare typed input and pre-edge
+state aliases before their first use, including slices and signed casts.
+Compact vector replays shall check table and stateful CIL
 outputs after every edge in Icarus and Verilator, after independent host/legacy
 checks during generation. Local Windows/Linux xUnit and RTL runs gate changes; GitHub Actions remains disabled per the user instruction of 2026-10-27.
 Implementation: ScheduledResetTests, CoreReplay, ScheduledSuiteReplay and xunit.yml.
