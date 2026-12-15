@@ -1,5 +1,18 @@
 # SharpHDL handoff
 
+## Full regression and workload replay — 2026-12-14
+
+From 1dc84bb, 27b4945 fixes Core input and state declarations preceding
+signed casts and slices. See [qualification and commands](docs/verification/qualification-1dc84bb.md).
+The corrected build passed all 19 Windows stdio MCP routes with WSL
+for AFL++, plus 51 generated RTL benches in Linux Icarus. Windows
+passed 755 selected cases including VeloFormal. Linux passed 756 including
+both Docker checks. Use NTFS scratch for Windows junction tests, isolated
+build directories, and source tools/setup-z3-linux.sh in WSL.
+Keep CI disabled and Native AOT deferred. Remaining work includes shared
+subtraction and store contention, non-contiguous nested loops, and
+memory-dependent guards. Physical FPGA operation remains unverified.
+
 ## Counted loop extensions and traversal verification — 2026-12-14
 
 From b836b99, see [commands and results](docs/verification/overlap-b836b99.md).

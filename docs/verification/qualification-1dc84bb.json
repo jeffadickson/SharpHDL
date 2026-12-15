@@ -1,0 +1,197 @@
+{
+  "source": "27b49457f2b7cf53cb97effaf63d4544746ba04f",
+  "requirement": "RAIL-MCP-001",
+  "scope": "Windows stdio MCP with explicit WSL fuzz adapter",
+  "workloads": [
+    {
+      "id": "sharphdl.bench.conformance",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 171637.5528,
+      "manifestSha256": "69DD2D411E260F2A93851F2EA2A55E6C344CDF8FF1F98254EED0502A00FD9C42",
+      "stdoutSha256": "A77A92140808A607B1E63C556F2E1B8204100BB7F01174CF72E9ABBD21621BEC",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.bench.multiplier",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 130118.4273,
+      "manifestSha256": "7171E88DD3556741C093AD4DB694DDC87E8E89CFD0A7E2133F6AF6468A644879",
+      "stdoutSha256": "501E50A1CC404F7022524099F674839EABCDA9126F8C236A8419CA9C25ED6C6A",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.bench.observation",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 218425.7175,
+      "manifestSha256": "45AC7B2B22A95069486204E0C7048CF8FEED8CFB1C99AB9797964770A6FD8784",
+      "stdoutSha256": "BBA1285BBE4D2E4C98E7B34A732C7FE087A167F0465C4C1479DCFF8757A69445",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.bench.scheduled",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 287097.4043,
+      "manifestSha256": "375510971FD53C74DCF01C956264A0F1E6D84F3169CAB944EC6A589C5B628880",
+      "stdoutSha256": "D833F5881D96C61DFCA112813FC25C0A267C6B6C6E0642267B919822E9B40F9E",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.bench.simulator",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 23239.0939,
+      "manifestSha256": "6BFC64E66967946B0843BE052E838FC030E6306FA9628796100DCE051A136EAA",
+      "stdoutSha256": "ACD116B1F29688B1601EBABADB76223FCF4124ACDF5BF207A761A102D3C0AF14",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.bench.tinyrisc",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 49715.0515,
+      "manifestSha256": "94D211F8F8C30062F11D74DAC7B647D9186C5EF0987F2E35EF128B638BE89CC2",
+      "stdoutSha256": "311970778A93451D750EABC62BE5BA3948EF2CBF2162EDD1B4E02A112E50BE43",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 227048.9867,
+      "manifestSha256": "D2A545B7828BA0249C383447D7D65921B022BED5C5D5DE091EFC86EE3154FA7F",
+      "stdoutSha256": "DD960C859F4ABF2969336781DA1912FEDC732E1B70A0724E2DDFF5E44FBEC693",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi_atomic",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 150491.3517,
+      "manifestSha256": "29928F6A751A7EF80F2864F72419B81EFCFB37EF0CBA5281B15E1371FC211E77",
+      "stdoutSha256": "E96C37ECB1CCEB2A04D16312BF88EC663A3D20E64D1BD94340FB791D497A561B",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi_ram",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 63941.1564,
+      "manifestSha256": "BEA97DBE475897753229715DB5BAC7AE05258CC9F5AA63FD2451A0A8A54C70B4",
+      "stdoutSha256": "5B84E8DAC9CCAACED8A61C985A0D11443646760B13DEA9C8CAB0D0E1EF865694",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi_scheduled",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 65203.1685,
+      "manifestSha256": "BE8DFBAB0EC1594FA863A3C7246B5C490D7456D3C148B3F94F945040F6FAFDC2",
+      "stdoutSha256": "8ABF55B2687A9A8A5F7E3C2962927ECB5B2A43532B88B80FC8204B06BC3A2C45",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi_suite",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 74635.1092,
+      "manifestSha256": "FB081E62C555CEC54419DBFEB4D64F750B79A0659CCA83EFDCFC3A7358BA4430",
+      "stdoutSha256": "A6939971A55167CD163B5C9988CEF2B9F4C3D691AF675E8A6344432428AEBF1F",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.axi_table",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 43565.2479,
+      "manifestSha256": "C087DC00F507E13A426493C62BBECDA62709AD73093DF457EE2CEF674665ECA7",
+      "stdoutSha256": "36EDFA7D3A034F9AB3023C5BCA6ECF4BCB5FDDAEFC03C5AEA8091B5082FE0115",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.cil",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 185223.6908,
+      "manifestSha256": "417BBDB82189312749DA62E3CDEF91DB07B16B5E4293883738AC9D86BF53D1E7",
+      "stdoutSha256": "90E5D80D4E0568EA745A1EC2240C251B1A3B20ECCF2B5EBC23910D1EF688FF1B",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.core",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 117854.8671,
+      "manifestSha256": "86E91EF5475731CD16F43FB9E118FE6D80AE09D3EA22FBA76DC85C7DC4AEDBFE",
+      "stdoutSha256": "7762E1F3A34BF91FD6BC7FA11D47291F2D9654C97F9528A536A1281DB39C9FF3",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.native_tinyrisc",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 94821.0416,
+      "manifestSha256": "29C740E1295A7ED1D7B30982833EFA2238D9A88EECBF51A416837457633D42DC",
+      "stdoutSha256": "D94AD176E1C3BEDD3EEC97F77B68B5C2A9E13295E9215D518DCE6895B8B73E5E",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.demo.z80",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "dotnet.exe",
+      "elapsedMilliseconds": 278152.9205,
+      "manifestSha256": "BDF05163FB98EC35DA7767B29B3566C61846C80BA3F9B7C352EF7C4796ACB10A",
+      "stdoutSha256": "116ED0126609CA8810651C4CCDD039EB2E7AB5A389F27EDFAAEF2E0ADA11101A",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.fuzz.documentation",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "wsl.exe",
+      "elapsedMilliseconds": 343293.8324,
+      "manifestSha256": "4573CEE5480ED26504A033BBF566E942A6FE5B31C009DF1DAF47D24C3056E640",
+      "stdoutSha256": "EE33F043E4B8E9B1338CE6C6A76450E56BC0996AC76255F1A5D23C4F0235BB8C",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.fuzz.scheduled",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "wsl.exe",
+      "elapsedMilliseconds": 403643.8458,
+      "manifestSha256": "06E84BD4BE5174A66F97AE3874C828232486AF55BDDEC8D32099AAF0C047DBB7",
+      "stdoutSha256": "2D2D84FC50FF90BC701667C30F62B3DFFFF30F28D56FEC1E694444B6F9C05967",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "id": "sharphdl.fuzz.z80",
+      "status": "Success",
+      "exitCode": 0,
+      "host": "wsl.exe",
+      "elapsedMilliseconds": 361183.5502,
+      "manifestSha256": "E70709C4C3E632522269F9C0F1C2B576251CF7049A692D4C2FAB0CF8A0ADC954",
+      "stdoutSha256": "2871C65A6EBB0ED32A9EB3B31C03096E9EB38A6D75DC96CD34643E0FE61BA8C0",
+      "stderrSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    }
+  ]
+}
