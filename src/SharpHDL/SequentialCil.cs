@@ -33,6 +33,10 @@ namespace SharpHDL
         /// <summary>One to eight registered partial-product stages per unsigned
         /// multiply in an overlapping loop. Each stage accepts a word per edge.</summary>
         public int LoopMultiplyLatency { get; init; } = 1;
+
+        /// <summary>Bind single-cycle counted-loop body operations to one lane per
+        /// arithmetic opcode. Issue logic and address generation remain separate.</summary>
+        public bool ShareLoopArithmetic { get; init; }
         /// <summary>Maximum pure fall-through instructions per scheduled edge (1–16). One preserves instruction timing.</summary>
         public int ControlFlowBlockSize { get; init; } = 1;
         /// <summary>Share a 32-enabled-edge shift/add datapath across all unchecked scheduled CIL multiplies.</summary>
@@ -76,7 +80,7 @@ namespace SharpHDL
                 throw Error(method,0,"ShareIterativeMultiplier requires BuildScheduledSequential.");
             if(o.ControlFlowBlockSize!=1)
                 throw Error(method,0,"ControlFlowBlockSize requires BuildScheduledSequential.");
-            if(o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1)
+            if(o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1 || o.ShareLoopArithmetic)
                 throw Error(method,0,"Loop scheduling requires BuildScheduledSequential.");
             if(o.MemoryDepths?.Count>0||o.InitialMemories?.Count>0||o.RamAliases?.Count>0)throw Error(method,0,"Per-RAM binding options require the scheduled backend.");
             if(o.MaxCycles<1||o.MaxCycles>1000000||o.MaxInstructions<1||o.MaxInstructions>4096)throw new ArgumentException("Invalid sequential limits.");

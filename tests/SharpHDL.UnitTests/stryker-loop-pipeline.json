@@ -8,8 +8,8 @@
     "concurrency": 2,
     "mutate": [
       "**/CountedLoopPipeline.cs{3804..3935}",
-      "**/CountedLoopPipeline.cs{10869..11068}",
-      "**/CountedLoopPipeline.cs{27870..28177}"
+      "**/CountedLoopPipeline.cs{11277..11476}",
+      "**/CountedLoopPipeline.cs{29114..29421}"
     ]
   }
 }

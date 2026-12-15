@@ -53,6 +53,16 @@ faulting access if present. Non-contiguous strides, row-dependent bounds,
 multiple exits, deeper nests and general
 branch predicates are outside this admission rule.
 
+Set `ShareLoopArithmetic = true` with a loop objective and default multiply
+latency for one body lane each for add, subtract and multiply as needed.
+This reuses the scheduled machine's guarded arithmetic resources. The
+scheduler reserves in instruction order and increases II on modulo conflicts.
+For example, PredicatedLoopTests.SharedMath has three adds and two products
+and issues every third enabled edge. This trades throughput for fewer body
+operators. Issue predicates, addressing, store increments and control logic
+remain separate. Iterative products retain their own 32-cycle reservation
+when both options are enabled. No global optimum is guaranteed.
+
 For one shared shift/add unit set `ShareIterativeMultiplier = true` with
 the II target and leave LoopMultiplyLatency at 1. Up to two multiply sites
 reserve 32 consecutive phases each. A skipped path still reserves capacity.

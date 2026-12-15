@@ -196,6 +196,7 @@ public static partial class CilCompiler
         var ready = new Dictionary<string,int>(StringComparer.Ordinal) {
             ["left"]=1, ["right"]=shared && !forward ? 2 : 1, ["acc"]=0, ["iteration"]=0 };
         foreach (var key in literals.Keys) ready.Add(key,0);
+        var laneFree = new Dictionary<string,int>(StringComparer.Ordinal);
         int accRead = int.MaxValue;
         int multiplierFree=0, productsPerIteration=0;
         foreach (var node in nodes)
@@ -209,6 +210,13 @@ public static partial class CilCompiler
                 if(++productsPerIteration>2) throw Error(method,node.Op.Offset,"At most two iterative products per counted body.");
                 at=Math.Max(at,multiplierFree);
                 multiplierFree=at+32;
+            }
+            // Reserve in CIL order within an iteration. The modulo validator
+            // below independently checks collisions across iterations.
+            if (SharesLane(o,node))
+            {
+                at=Math.Max(at,laneFree.GetValueOrDefault(node.Op.Name));
+                laneFree[node.Op.Name]=at+1;
             }
             if (node.Left=="acc" || node.Right=="acc") accRead=Math.Min(accRead,at);
             ready.Add(node.Id,at+node.Latency);
@@ -252,7 +260,8 @@ public static partial class CilCompiler
                 .Select(id=>forward && id=="right"?"left":id).ToArray();
             if(node.Id=="sum" && guard!=null) inputs=inputs.Append("guard").ToArray();
             int at=ready[node.Id]-node.Latency;
-            Place(node.Id,node.Op,at,node.Latency==32?"serialProduct":node.Id+"Unit",inputs);
+            Place(node.Id,node.Op,at,node.Latency==32?"serialProduct":
+                SharesLane(o,node)?"loop_"+node.Op.Name:node.Id+"Unit",inputs);
             // A start reservation alone would falsely allow another product
             // while the preceding one is still consuming its multiplier bits.
             if(node.Latency==32)
@@ -280,9 +289,14 @@ public static partial class CilCompiler
             new ReadOnlyDictionary<string,int>(cycles),new ReadOnlyDictionary<string,int>(offsets),
             ii <= goal ? null : serialize ? "Store-to-load alias requires retirement before reissue."
                                          : recurrence>goal ? "Accumulator recurrence limits issue."
-                                         : productsPerIteration>0 ? "Shared iterative multiplier occupancy limits issue." : "Single-port RAM capacity limits issue.");
+                                         : productsPerIteration>0 ? "Shared iterative multiplier occupancy limits issue."
+                                         : ii>bound && o.ShareLoopArithmetic ? "Shared arithmetic lane occupancy limits issue."
+                                         : "Single-port RAM capacity limits issue.");
         return LowerCountedLoop(method,name,o,flow,banks,report with { IsRectangular=matrix },first,second,nodes,ready,literals,store,increment);
     }
+
+    private static bool SharesLane(SequentialOptions options,LoopExpression node) =>
+        options.ShareLoopArithmetic && node.Latency==1 && node.Op.Name is "add" or "sub" or "mul";
 
     private static ScheduledCilCompilation LowerCountedLoop(MethodInfo method,string name,SequentialOptions o,
         InstructionControlFlow flow,ScheduledRamPlan[] banks,CilLoopSchedule plan,Instruction first,
@@ -410,6 +424,10 @@ public static partial class CilCompiler
                 A:b.Register(node.Id+"_a_"+i,32),B:b.Register(node.Id+"_b_"+i,32))).ToArray());
         // One physical shift/add datapath. Validate state occupancy again in
         // the lowerer using the actual bound resource, independent of the planner.
+        var lanes=nodes.Where(node=>SharesLane(o,node)).Select(node=>node.Op.Name).Distinct()
+            .ToDictionary(op=>op,op=>b.ArithmeticResource("loop_"+op,op switch {
+                "add"=>HardwareOperation.Add,"sub"=>HardwareOperation.Subtract,
+                _=>HardwareOperation.Multiply },32));
         bool serial=nodes.Any(node=>node.Latency==32);
         var unit=serial?b.Resource("serial_product"):null;
         var lhs=serial?b.Register("mul_lhs",32):null;
@@ -488,7 +506,8 @@ public static partial class CilCompiler
                     var a=stage==0?Operand(node.Left,at):products[node.Id][stage-1].A.Value;
                     var c=stage==0?Operand(node.Right,at):products[node.Id][stage-1].B.Value;
                     ScheduledValue next;
-                    if(node.Latency==1) next=Apply(node.Op,a,c);
+                    if(node.Latency==1) next=lanes.TryGetValue(node.Op.Name,out var resource)
+                        ? s.Compute(resource,a,c,Enabled(cycle)) : Apply(node.Op,a,c);
                     else
                     {
                         int lo=32*stage/node.Latency, hi=32*(stage+1)/node.Latency;

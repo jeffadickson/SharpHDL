@@ -39,6 +39,55 @@ public sealed class PredicatedLoopTests
     }
 
 #if !DEBUG
+    public static uint SharedMath(uint[] data,uint count)
+    {
+        uint sum=0;
+        for(uint i=0;i<count;i++)
+        {
+            uint x=data[i];
+            sum+=((x+3)*(i+5))^(x*7);
+        }
+        return sum;
+    }
+
+    [Fact]
+    public void Shared_lanes_serialize_independent_operations_and_preserve_results()
+    {
+        uint[] data=[0,1,7,uint.MaxValue,0x80000000,8];
+        var method=typeof(PredicatedLoopTests).GetMethod(nameof(SharedMath))!;
+        var c=CilCompiler.BuildScheduledSequential(method,"SharedMath",new()
+        {
+            LoopInitiationInterval=1,ShareLoopArithmetic=true,MemoryDepth=data.Length,
+            InitialMemory=Array.ConvertAll(data,x=>(System.Numerics.BigInteger)x),Stallable=true
+        });
+        var d=c.Design;
+        var plan=c.LoopSchedule!;
+        Assert.Equal(3,plan.AchievedII);
+        Assert.Contains("arithmetic",plan.Diagnostic);
+        Assert.Single(d.Graph.Nodes,n=>n.Operation==Core.HardwareOperation.Multiply);
+        Assert.Single(d.Graph.Nodes,n=>n.Name=="loop_add_0");
+        var m=new HardwareGraphMachine(d.Graph,d.Inputs,d.Outputs,d.NextState,d.ResetValues,d.Memories);
+        m.Reset();
+        for(uint count=0;count<=7;count++)
+        {
+            m.SetInput("arg1",count);m.SetInput("advance",1);m.SetInput("start",1);m.Tick();m.SetInput("start",0);
+            int edges=0;
+            for(int t=0;t<100 && m.ReadOutput("done")==0;t++)
+            {
+                int active=t%4==0?0:1;
+                m.SetInput("advance",active);m.Tick();edges+=active;
+            }
+            Assert.Equal(1,(int)m.ReadOutput("done"));
+            Assert.Equal(plan.ExecutionEdges(count),edges);
+            Assert.Equal(count>6?1:0,(int)m.ReadOutput("fault"));
+            Assert.Equal(count>6?0u:SharedMath(data,count),(uint)m.ReadOutput("result"));
+        }
+        Assert.Throws<NotSupportedException>(()=>CilCompiler.BuildScheduledSequential(method,"Invalid",
+            new() { ShareLoopArithmetic=true,LoopInitiationInterval=1,LoopMultiplyLatency=2 }));
+        Assert.Throws<NotSupportedException>(()=>CilCompiler.BuildScheduledSequential(method,"Invalid",
+            new() { ShareLoopArithmetic=true }));
+    }
+
     public static uint Matrix(uint[] data,uint rows,uint columns)
     {
         uint sum=0;

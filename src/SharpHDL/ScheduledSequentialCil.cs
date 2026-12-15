@@ -120,6 +120,8 @@ namespace SharpHDL
                 throw Error(method,0,"ShareIterativeMultiplier replaces the dedicated LoopMultiplyLatency profile.");
             if(o.LoopMultiplyLatency!=1 && !o.LoopInitiationInterval.HasValue)
                 throw Error(method,0,"LoopMultiplyLatency requires LoopInitiationInterval.");
+            if(o.ShareLoopArithmetic && (!o.LoopInitiationInterval.HasValue || o.LoopMultiplyLatency!=1))
+                throw Error(method,0,"ShareLoopArithmetic requires LoopInitiationInterval and LoopMultiplyLatency=1.");
             if(o.LoopInitiationInterval is int goal)
                 return PipelineCountedLoop(method,name,o,list,flow,ramPlans,goal);
             var heights=typedStacks.ToDictionary(p=>p.Key,p=>p.Value.Length);

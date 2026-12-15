@@ -27,7 +27,9 @@ counted multipliers shall reserve every busy phase modulo the initiation
 interval and recheck capacity when lowering. Rectangular row-major
 reductions shall carry the accumulator across row boundaries without
 draining and shall detect either zero dimension without wrapping a
-32-bit trip-count product. Unified
+32-bit trip-count product. When single-cycle arithmetic sharing is selected,
+the scheduler shall reserve one body lane per arithmetic opcode and the
+lowerer shall bind its operands without losing stalled results. Unified
 resource profiles remain open.
 Product trace: SCHED-012, refining SCHED-003 through SCHED-006 and preserving
 SCHED-001, SCHED-002, SCHED-010 and SCHED-011.
